@@ -1,0 +1,127 @@
+# Single source of truth for the pharos_ext schema.
+#
+# Every table the pipeline loads into Postgres is defined here, column by column.
+# load.py reads this file to (1) create/upgrade the tables, (2) fill the
+# data_dictionary table, and (3) load + check the data. The data dictionary is
+# therefore always exactly what is in the database.
+#
+# TO ADD A COLUMN OR TABLE: add it here (name, type, description, source) and
+# open a PR, or send it to the workstream 1 owner. Rules:
+#   - names lowercase_with_underscores
+#   - EIN, ZIP and GEOID columns are text (keep leading zeros)
+#   - every table says what one row is (grain) and its key
+#
+# Column fields:
+#   name         column name in Postgres
+#   from         column name in the source file, if different
+#   type         Postgres type
+#   description  plain-English meaning (goes into the data dictionary)
+#   allowed      optional list of allowed values (enforced with a CHECK)
+#   pattern      optional regex the value must match (enforced with a CHECK)
+#   nullable     default true; key columns are always NOT NULL
+#
+# Table fields:
+#   grain        what one row is
+#   key          primary key columns
+#   source       file path, relative to the repo root
+#   load_mode    replace_all       -> table is replaced in full every run
+#                replace_by: [col] -> only rows whose <col> values appear in the
+#                                     new file are replaced (older years are kept)
+#   owner        workstream / person who produces the source file
+#   metrics      SQL run after each load; each row returned is logged to
+#                run_metrics. Must return columns: metric, dimension, value.
+#                {table} is replaced with the schema-qualified table name.
+
+schema: pharos_ext
+
+tables:
+
+  filing_placement:
+    description: >
+      Where each New England 990 / 990-EZ / 990-PF filing is located: its census
+      tract, and how that tract was found (direct geocode, retry, or ZIP fallback).
+    grain: one row per filing (EIN + tax year + form type)
+    key: [ein, tax_year, form_type]
+    source: data/outputs/ne_geocoding/placement/ne_placement_filing.csv
+    load_mode: {replace_by: [tax_year]}
+    owner: Workstream 3 - geocoding (Yunho Choi)
+    scope: CT, MA, ME, NH, RI, VT; tax years 2024-2025
+    columns:
+      - {name: ein, type: text, pattern: '^[0-9]{9}$', description: "Filer EIN, 9 digits with leading zeros."}
+      - {name: tax_year, type: smallint, description: "Tax year of the filing."}
+      - {name: form_type, type: text, allowed: ['990', '990EZ', '990-PF'], description: "IRS form filed. Part of the key because a few organizations file both a 990 and a 990-PF in the same year."}
+      - {name: record_id, type: text, nullable: false, description: "Pipeline ID of the address record (f9_* = 990/990-EZ header, pf_* = 990-PF header). Unique per row."}
+      - {name: org_name, type: text, description: "Organization name as filed."}
+      - {name: source_file, type: text, description: "IRS extract the filing came from."}
+      - {name: street_clean, type: text, description: "Cleaned street address line used for geocoding."}
+      - {name: city_clean, type: text, description: "Cleaned city."}
+      - {name: state, from: state_clean, type: text, allowed: [CT, MA, ME, NH, RI, VT], description: "Two-letter state of the filing address."}
+      - {name: zip5, type: text, pattern: '^[0-9]{5}$', description: "5-digit ZIP of the filing address."}
+      - {name: is_po_box, type: boolean, description: "True if the street line is a PO box (cannot be geocoded to a tract; placed by ZIP)."}
+      - {name: geocode_status, type: text, allowed: [eligible_street, po_box], description: "Whether the address was eligible for street geocoding."}
+      - {name: census_match_status, type: text, allowed: [Match, No_Match, Tie, Not_Submitted], description: "Result from the Census batch geocoder. Not_Submitted = PO box, never sent."}
+      - {name: fallback_reason, type: text, description: "Why the filing needed ZIP fallback (po_box, No_Match, Tie, no_house_number). Empty when geocoded directly."}
+      - {name: geocode_method, type: text, allowed: [tract_direct, tract_retry], description: "How a street address got its tract: first Census pass or the cleaned-address retry. Empty if not geocoded."}
+      - {name: latitude, type: double precision, description: "Census geocoder latitude (street matches only)."}
+      - {name: longitude, type: double precision, description: "Census geocoder longitude (street matches only)."}
+      - {name: placement_method, type: text, nullable: false, allowed: [tract_direct, tract_retry, zip_fallback_cluster, zip_fallback_area, unplaced], description: "How the final tract was chosen. zip_fallback_cluster = tract where the ZIP's geocoded organizations cluster; zip_fallback_area = tract with the largest land overlap with the ZIP; unplaced = no tract."}
+      - {name: placement_precision, type: text, nullable: false, allowed: [tract, zip_approx, none], description: "tract = exact geocode; zip_approx = estimated from ZIP; none = unplaced. Use to filter or flag tract-level maps."}
+      - {name: final_tract_geoid, type: text, pattern: '^[0-9]{11}$', description: "11-digit census tract GEOID (state+county+tract), 2020 tracts, CT on 2022 planning-region codes. Join key to ACS. Null when unplaced."}
+      - {name: final_county_fips, type: text, pattern: '^[0-9]{5}$', description: "5-digit county FIPS (first 5 digits of the tract GEOID). Null when unplaced."}
+      - {name: cluster_tract_orgs, type: integer, description: "ZIP fallback (cluster rule): directly geocoded organizations in the chosen tract for this ZIP."}
+      - {name: zip_geocoded_orgs, type: integer, description: "ZIP fallback (cluster rule): directly geocoded organizations in this ZIP overall."}
+      - {name: cluster_share, type: numeric, description: "cluster_tract_orgs / zip_geocoded_orgs. Higher = more confident ZIP placement."}
+      - {name: zcta_overlap_share, type: numeric, description: "ZIP fallback (area rule): share of the ZIP's land area that falls in the largest-overlap tract."}
+      - {name: n_tracts_in_zcta, type: integer, description: "Number of census tracts the ZIP (ZCTA) overlaps."}
+    metrics: |
+      SELECT 'rows' AS metric, state AS dimension, count(*)::numeric AS value FROM {table} GROUP BY state
+      UNION ALL SELECT 'rows', 'ALL', count(*) FROM {table}
+      UNION ALL SELECT 'tract_level_pct', state, round(100.0 * avg((placement_precision = 'tract')::int), 2) FROM {table} GROUP BY state
+      UNION ALL SELECT 'tract_level_pct', 'ALL', round(100.0 * avg((placement_precision = 'tract')::int), 2) FROM {table}
+      UNION ALL SELECT 'placed_pct', state, round(100.0 * avg((placement_precision <> 'none')::int), 2) FROM {table} GROUP BY state
+      UNION ALL SELECT 'placed_pct', 'ALL', round(100.0 * avg((placement_precision <> 'none')::int), 2) FROM {table}
+      UNION ALL SELECT 'rows_by_method', placement_method, count(*) FROM {table} GROUP BY placement_method
+
+  org_placement:
+    description: >
+      One location per organization, used as the shared organization list for all
+      views. Picks the filing with the best placement, then the latest tax year.
+    grain: one row per organization (EIN)
+    key: [ein]
+    source: data/outputs/ne_geocoding/placement/ne_placement_org.csv
+    load_mode: replace_all
+    owner: Workstream 3 - geocoding (Yunho Choi)
+    scope: CT, MA, ME, NH, RI, VT; tax years 2024-2025
+    columns:
+      - {name: ein, type: text, pattern: '^[0-9]{9}$', description: "Organization EIN, 9 digits with leading zeros."}
+      - {name: tax_year, type: smallint, nullable: false, description: "Tax year of the filing this location comes from. Join to filing_placement on (ein, tax_year, form_type) for that filing."}
+      - {name: form_type, type: text, nullable: false, allowed: ['990', '990EZ', '990-PF'], description: "Form of the filing this location comes from."}
+      - {name: n_filings, type: smallint, description: "Number of New England filings this EIN has in the data (2024-2025)."}
+      - {name: record_id, type: text, description: "record_id of the chosen filing."}
+      - {name: org_name, type: text, description: "Organization name as filed."}
+      - {name: source_file, type: text, description: "IRS extract the chosen filing came from."}
+      - {name: street_clean, type: text, description: "Cleaned street address line."}
+      - {name: city_clean, type: text, description: "Cleaned city."}
+      - {name: state, from: state_clean, type: text, allowed: [CT, MA, ME, NH, RI, VT], description: "Two-letter state."}
+      - {name: zip5, type: text, pattern: '^[0-9]{5}$', description: "5-digit ZIP."}
+      - {name: is_po_box, type: boolean, description: "True if the address is a PO box."}
+      - {name: geocode_status, type: text, allowed: [eligible_street, po_box], description: "See filing_placement."}
+      - {name: census_match_status, type: text, allowed: [Match, No_Match, Tie, Not_Submitted], description: "See filing_placement."}
+      - {name: fallback_reason, type: text, description: "See filing_placement."}
+      - {name: geocode_method, type: text, allowed: [tract_direct, tract_retry], description: "See filing_placement."}
+      - {name: latitude, type: double precision, description: "Census geocoder latitude (street matches only)."}
+      - {name: longitude, type: double precision, description: "Census geocoder longitude (street matches only)."}
+      - {name: placement_method, type: text, nullable: false, allowed: [tract_direct, tract_retry, zip_fallback_cluster, zip_fallback_area, unplaced], description: "See filing_placement."}
+      - {name: placement_precision, type: text, nullable: false, allowed: [tract, zip_approx, none], description: "See filing_placement."}
+      - {name: final_tract_geoid, type: text, pattern: '^[0-9]{11}$', description: "11-digit census tract GEOID. Join key to ACS and to the view tables."}
+      - {name: final_county_fips, type: text, pattern: '^[0-9]{5}$', description: "5-digit county FIPS."}
+      - {name: cluster_tract_orgs, type: integer, description: "See filing_placement."}
+      - {name: zip_geocoded_orgs, type: integer, description: "See filing_placement."}
+      - {name: cluster_share, type: numeric, description: "See filing_placement."}
+      - {name: zcta_overlap_share, type: numeric, description: "See filing_placement."}
+      - {name: n_tracts_in_zcta, type: integer, description: "See filing_placement."}
+    metrics: |
+      SELECT 'rows' AS metric, state AS dimension, count(*)::numeric AS value FROM {table} GROUP BY state
+      UNION ALL SELECT 'rows', 'ALL', count(*) FROM {table}
+      UNION ALL SELECT 'placed_pct', state, round(100.0 * avg((placement_precision <> 'none')::int), 2) FROM {table} GROUP BY state
+      UNION ALL SELECT 'placed_pct', 'ALL', round(100.0 * avg((placement_precision <> 'none')::int), 2) FROM {table}
