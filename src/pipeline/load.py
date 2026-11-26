@@ -118,8 +118,9 @@ def read_source(t):
         df = pd.read_csv(path, dtype=str, keep_default_na=False, na_values=[""])
 
     wanted = {c["from"]: c for c in t["columns"]}
+    ignored = set(t.get("ignore_columns", []))
     missing = [f for f in wanted if f not in df.columns]
-    unmapped = [f for f in df.columns if f not in wanted]
+    unmapped = [f for f in df.columns if f not in wanted and f not in ignored]
     if missing:
         raise CheckFailed(f"{t['name']}: columns in schema.yml but not in the file: {missing}")
 
@@ -213,7 +214,7 @@ def load_table(cfg, t, run_id):
 
         # ---- table's own metrics (placement rates, match rates, ...) ----
         if t.get("metrics"):
-            q = t["metrics"].replace("{table}", qualified(cfg, name))
+            q = t["metrics"].replace("{table}", qualified(cfg, name)).replace("{schema}", schema)
             metrics += [tuple(r) for r in conn.execute(q).fetchall()]
 
         # ---- change vs. the last successful load of this table ----
