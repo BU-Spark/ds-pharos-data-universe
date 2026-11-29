@@ -62,3 +62,9 @@ Settings at the top of the cell: `NEED_VAR`, `SPLIT` and `LOW_POP`, the same as 
 - Money is placed at the recipient's registered address (headquarters), not where it is spent.
 - 8% of dollars are unplaced and 16% are placed only by ZIP; geocoding recipient addresses would improve both.
 - Grants to recipients with no matched EIN are placed by the ZIP on the grant and cannot be labeled pass-through.
+
+## AI Disclosure
+
+- Menahil Bakhat: mbakhat@bu.edu
+- AI-A (AI-assisted): I used Claude to help plan View 2, write the Colab cell (grant placement, per-resident rates, need and income groups, pass-through toggle and summary tables), find the View 1 input files on the team Drive, and draft this README. I ran the code myself on the real data, checked the results (1,620 tracts and 351 towns matching View 1, unique keys, placed dollars adding up, need-group cutoffs matching View 3), reviewed the top tracts and towns for anything unexpected, and decided how to present the results (latest tax year per foundation, medians instead of averages, MA only for the final map).
+- Tool: Claude
