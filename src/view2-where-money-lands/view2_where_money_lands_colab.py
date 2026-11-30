@@ -121,8 +121,8 @@ try:
     print(f'Tract-to-town lookup from Census boundaries: {len(tract_town):,} tracts')
 except Exception as e:
     print(f'Census boundary lookup failed ({e}); using the main town of organizations in each tract')
-g['town_geoid'] = g['recipient_ein'].map(ein_town)
-g['town_geoid'] = g['town_geoid'].where(g['town_geoid'].notna(), g['final_tract_geoid'].map(tract_town))
+g['town_geoid'] = g['final_tract_geoid'].map(tract_town)
+g['town_geoid'] = g['town_geoid'].where(g['town_geoid'].notna(), g['recipient_ein'].map(ein_town))
 g.loc[g['final_tract_geoid'].isna(), 'town_geoid'] = np.nan
 
 g['passthrough_amt'] = g['amount'].where(g['is_passthrough'] == 'True', 0)
@@ -258,6 +258,8 @@ print(top_towns.to_string(index=False))
 print('\nChecks')
 print(f"  tracts: {len(view2_tracts):,} (View 1 has {len(tracts):,}); towns: {len(view2_towns):,} (View 1 has {len(towns):,})")
 print(f"  placed grants with no town: {int((g['final_tract_geoid'].notna() & g['town_geoid'].isna()).sum()):,} (should be 0 or close)")
+print(f"  tract total ${view2_tracts['grant_dollars'].sum():,.0f} vs town total ${view2_towns['grant_dollars'].sum():,.0f} "
+      f"-> {'MATCH' if abs(view2_tracts['grant_dollars'].sum() - view2_towns['grant_dollars'].sum()) < 1 else 'DIFFERENT'}")
 print(f"  matched grants placed with Yunho's file: {int((g['is_matched'] == 'True').sum()):,} of {len(g):,}")
 print(f"  placed dollars add up: {abs(view2_tracts['grant_dollars'].sum() - g.loc[g['placement_method'] != 'unplaced', 'amount'].sum()) < 1}")
 print(f"  tract key unique: {not view2_tracts['final_tract_geoid'].duplicated().any()}; "
