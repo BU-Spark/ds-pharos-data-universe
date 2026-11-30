@@ -14,10 +14,11 @@ Foundation (990-PF) grant dollars received per 1,000 residents in each Massachus
 | `ne_grant_passthrough_labels.csv` | Pass-through labels for each matched grant (`src/ne-matching/`) | Menahil Bakhat |
 | `tracts_by_type.csv`, `towns_by_type.csv` | View 1: population, poverty, income and college flag for every MA tract and town | Yeongchan Jang |
 | `org_tract_town.csv` | View 1: tract and town for every MA organization, based on `ne_placement_org.csv` | Yeongchan Jang, Yunho Choi |
-| `pf_recipients_matched.parquet`, `bmf_clean.parquet` | PF recipient EIN matching (`src/pf-recipient-matching/`): grant ZIPs and IRS addresses | Yeongchan Jang |
+| `ne_recipient_placement.csv` | Grant recipient geocoding (`src/task3-recipient-geocoding/`): tract for every matched recipient EIN, by its IRS-registered address | Yunho Choi |
+| `pf_recipients_matched.parquet` | PF recipient EIN matching (`src/pf-recipient-matching/`): the ZIP on each grant, for unmatched recipients | Yeongchan Jang |
 | ZCTA-to-tract relationship file | Census Bureau, downloaded by the cell | |
 
-View 1's files and the two parquet files are downloaded from the shared Drive by file ID. The two `ne_` files are read from `MyDrive/ne_matching` (the output of `src/ne-matching/`).
+View 1's files, the recipient placement file and the parquet file are downloaded from the shared Drive by file ID. The two `ne_` files are read from `MyDrive/ne_matching` (the output of `src/ne-matching/`).
 
 ## How to run (Google Colab)
 
@@ -29,13 +30,14 @@ Settings at the top of the cell: `NEED_VAR`, `SPLIT` and `LOW_POP`, the same as 
 
 ## Method
 
-- **Grants:** every 990-PF grant to an MA recipient except individuals, foreign recipients and placeholders. Each foundation's **latest tax year only**, so a foundation that filed for both 2024 and 2025 is not counted twice.
+- **Grants:** every 990-PF grant to an MA recipient except individuals, foreign recipients and placeholders. A matched recipient counts as MA when it is **registered** in MA (Yunho's placement file); an unmatched one when the grant lists an MA address. Each foundation's **latest tax year only**, so a foundation that filed for both 2024 and 2025 is not counted twice.
 - **Placement:**
-  1. **Recipient address:** if the recipient's EIN is in View 1's `org_tract_town.csv`, that tract and town are used.
-  2. **ZIP fallback:** otherwise the recipient's IRS ZIP (or the ZIP on the grant) is placed in the tract that covers most of that ZIP, and that tract's town.
-  3. **Unplaced:** ZIPs with no Census ZIP area (mostly PO-box-only ZIPs).
+  1. **Matched recipients:** joined on `recipient_ein` to `ne_recipient_placement.csv`, which reuses the filer placement or geocodes the recipient's IRS address (`tract_direct`, `tract_retry`), with ZIP fallback for PO boxes and failed addresses (`zip_fallback_cluster`, `zip_fallback_area`).
+  2. **Unmatched recipients:** no EIN to join on, so the ZIP on the grant is placed in the tract that covers most of it (`grant_zip_fallback`).
+  3. **Town:** the recipient's town from View 1's `org_tract_town.csv`, else the main town of its tract.
+  4. `placement_precision` is `tract`, `zip_approx` or `none`; `dollars_placed_by_zip` adds up the `zip_approx` dollars in each area.
 - **Need groups:** the same as Views 1 and 3. Areas with 500+ residents are split by poverty rate into the top quarter (high need), bottom quarter (low need) and the rest. Income quarters use median household income the same way.
-- **Pass-through toggle:** `grant_dollars_per_1k_excl_passthrough` leaves out dollars to recipients labeled `daf_sponsor`, `community_foundation`, `federated_giving`, `public_foundation` or `private_foundation`.
+- **Rates:** `grant_dollars_per_resident` (for the map) and `grant_dollars_per_1k` (same number × 1,000). The pass-through toggle versions, `grant_dollars_per_resident_excl_passthrough` and `grant_dollars_per_1k_excl_passthrough`, leave out dollars to recipients labeled `daf_sponsor`, `community_foundation`, `federated_giving`, `public_foundation` or `private_foundation`.
 - **Medians, not averages:** a few downtown tracts with hospital and university headquarters receive most of the money, so the summary uses medians and the share of areas with any grant.
 
 ## Outputs (`MyDrive/view2_where_money_lands`)
@@ -49,18 +51,24 @@ Settings at the top of the cell: `NEED_VAR`, `SPLIT` and `LOW_POP`, the same as 
 
 ## Results (latest tax year per foundation)
 
-74,414 grants to MA recipients, $5.16B. 76% of dollars placed by recipient address, 16% by ZIP, 8% unplaced.
+72,210 grants to MA recipients, $5.14B. 67% of dollars placed at tract level, 27% by ZIP, 6% unplaced. Tract and town totals match ($4.85B placed).
 
-- **Concentrated:** the top 10 tracts receive 47% of placed dollars, and Boston and Cambridge 70%.
-- **No clear link to need per resident:** rank correlation with poverty 0.03, with income 0.11.
-- **Median per resident:** $50 in high-need tracts vs. $34 in low-need tracts, but $33 vs. $31 once college-flagged tracts are left out.
-- **No grants at all:** 21.6% of high-need tracts vs. 12.3% of low-need tracts.
-- **Pass-through:** 9.3% of placed dollars, over half of it in one downtown Boston tract.
+| Tract need group | Tracts | Share with any grant | Median $ per resident | Share of placed dollars |
+|---|---:|---:|---:|---:|
+| High need | 398 | 84.2% | $63 | 49.7% |
+| Middle | 796 | 89.3% | $26 | 38.1% |
+| Low need | 398 | 94.0% | $37 | 10.3% |
+
+- **Concentrated:** the top 10 tracts receive 48% of placed dollars, and Boston and Cambridge 70%. These are hospital, university and large-nonprofit headquarters tracts.
+- **High-need tracts are more often left out:** 15.8% of high-need tracts receive no foundation grants, vs. 6.0% of low-need tracts.
+- **Medians are higher in high-need tracts** because a few high-poverty urban tracts hold large institutions; the gap in *any* funding is the more reliable finding.
+- **Towns:** the gap mostly disappears (88% of high-need towns vs. 91% of low-need towns receive grants), since towns are large enough that almost all get something.
+- **Pass-through:** one downtown Boston tract receives over $350M in pass-through dollars (DAF sponsors and similar); the toggle removes them.
 
 ## Limitations
 
 - Money is placed at the recipient's registered address (headquarters), not where it is spent.
-- 8% of dollars are unplaced and 16% are placed only by ZIP; geocoding recipient addresses would improve both.
+- 27% of dollars are placed only by ZIP (PO boxes, failed addresses, unmatched recipients) and 6% are unplaced; see `dollars_placed_by_zip` and `placement_precision`.
 - Grants to recipients with no matched EIN are placed by the ZIP on the grant and cannot be labeled pass-through.
 
 ## AI Disclosure
