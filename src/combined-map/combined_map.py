@@ -64,8 +64,8 @@ V1_GROUPS = [
     (LOW_POP_LABEL, LIGHT, "Under 500 residents; not classified"),
 ]
 V2_GROUPS = [
-    ("High need, little funding", ORANGE, "Poverty in the top quarter, grant dollars per resident in the bottom quarter"),
-    ("Low need, much funding", BLUE, "Poverty in the bottom quarter, grant dollars per resident in the top quarter"),
+    ("Possible funding gap", ORANGE, "Poverty in the top quarter, grant dollars per resident in the bottom quarter"),
+    ("Possible funding concentration", BLUE, "Poverty in the bottom quarter, grant dollars per resident in the top quarter"),
     ("High need, much funding", TEAL, "Poverty and grant dollars per resident both in the top quarter"),
     ("Other", GRAY, "Everything else"),
     (LOW_POP_LABEL, LIGHT, "Under 500 residents; not classified"),
@@ -153,7 +153,7 @@ def read_geojson_dir(folder: Path):
 # ---------------------------------------------------------------------------
 def fmt_value(v, money):
     if money:
-        return f"${v:,.0f}"
+        return f"${v:,.2f}" if v < 10 else f"${v:,.0f}"
     return f"{v:.2f}" if v < 10 else f"{v:.1f}"
 
 
@@ -198,8 +198,8 @@ def funding_groups(need_group: pd.Series, per1k: pd.Series, lowpop: pd.Series):
     q_lo, q_hi = np.quantile(v[ok], [0.25, 0.75])
     low_f, high_f = v <= q_lo, (v >= q_hi) & (v > 0)
     lab = pd.Series("Other", index=v.index)
-    lab[(need_group == "High need") & low_f] = "High need, little funding"
-    lab[(need_group == "Low need") & high_f] = "Low need, much funding"
+    lab[(need_group == "High need") & low_f] = "Possible funding gap"
+    lab[(need_group == "Low need") & high_f] = "Possible funding concentration"
     lab[(need_group == "High need") & high_f] = "High need, much funding"
     lab[~ok] = LOW_POP_LABEL
     return lab, q_lo / 1000, q_hi / 1000
@@ -249,9 +249,14 @@ def build(args):
             keep = ["id", "need_group", "n_grants", "n_recipients", "grant_dollars", "grant_dollars_per_1k",
                     "grant_dollars_excl_passthrough", "grant_dollars_per_1k_excl_passthrough", "passthrough_dollars",
                     "dollars_placed_by_zip"]
+            per_res = ["grant_dollars_per_resident", "grant_dollars_per_resident_excl_passthrough"]
+            keep += [c for c in per_res if c in v2[level]]
             d = d.merge(v2[level][keep], on="id", how="left", validate="1:1")
-            d["dollars_per_resident"] = d.grant_dollars_per_1k / 1000
-            d["dollars_per_resident_excl"] = d.grant_dollars_per_1k_excl_passthrough / 1000
+            # use View 2's per-resident columns when present; otherwise derive them from the per-1,000 columns
+            d["dollars_per_resident"] = (d.grant_dollars_per_resident if per_res[0] in d
+                                         else d.grant_dollars_per_1k / 1000)
+            d["dollars_per_resident_excl"] = (d.grant_dollars_per_resident_excl_passthrough if per_res[1] in d
+                                              else d.grant_dollars_per_1k_excl_passthrough / 1000)
             d["pct_by_zip"] = np.where(d.grant_dollars > 0, 100 * d.dollars_placed_by_zip / d.grant_dollars, np.nan)
         if v3:
             share_cols = [c for c in v3[level].columns if c.startswith("share_")]
@@ -330,7 +335,9 @@ def build(args):
                                "cls": cls, "palette": pal,
                                "legend": {"title": "Funding vs. need", "items": items,
                                           "note": f"Need groups from View 2. Bottom quarter = ${q_lo:,.2f} or less "
-                                                  f"per resident; top quarter = ${q_hi:,.2f} or more."},
+                                                  f"per resident; top quarter = ${q_hi:,.2f} or more. Money is placed "
+                                                  f"at each recipient's registered address, so a low-funded area may "
+                                                  f"just have no headquarters even if nearby organizations serve it."},
                                "tip": [["Group", gcol, "text"]] + tip})
                 cols |= {rate_col, res_col, dollars_col, gcol}
             cols |= {"n_grants", "n_recipients", "passthrough_dollars", "pct_by_zip", "need_group"}

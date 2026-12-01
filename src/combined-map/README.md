@@ -19,9 +19,11 @@ The menu on the left picks the **level** (census tracts or towns), the **view**,
 On tract maps, View 1 labels deserts only for All nonprofits and People-serving. Single types show density only, because tract counts of one type are mostly zero.
 
 **Funding vs. need (View 2):** uses View 2's `need_group` (poverty in the top or bottom quarter) and quarters of grant dollars per resident among areas with 500+ residents:
-- High need, little funding: high need and funding in the bottom quarter
-- Low need, much funding: low need and funding in the top quarter
+- Possible funding gap: high need and funding in the bottom quarter
+- Possible funding concentration: low need and funding in the top quarter
 - High need, much funding: high need and funding in the top quarter
+
+With "Exclude pass-through" selected, the groups use grant dollars without pass-through recipients. Money is placed at each recipient's registered address, so a low-funded area may just have no headquarters even if nearby organizations serve it. This layer was suggested for the combined map and agreed with Menahil Bakhat (View 2).
 
 **View 3 layers:**
 - Need group: View 3's poverty quarters (high need, middle, low need), shown in oranges because orange means need on every layer.
@@ -33,7 +35,7 @@ Colors mean the same thing on every layer:
 
 | Color | Meaning |
 |---|---|
-| Orange | Gap: high need, little support (desert, high need with little funding, positive gap score) |
+| Orange | Gap: high need, little support (possible desert, possible funding gap, positive gap score) |
 | Blue, light to dark | More support: more nonprofits or more grant dollars per resident |
 | Teal | High need and much support |
 | Gray | Other; light gray = under 500 residents (not classified) |
