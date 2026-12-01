@@ -1,25 +1,106 @@
-***Project Information*** 
+# Dataset Documentation: Pharos Intelligence, Extend the Data Universe (Fall 2026)
 
-* What is the project name?  
-* What is the link to your project’s GitHub repository?   
-* What is the link to your project’s Google Drive folder? \*\**This should be a Spark\! Owned Google Drive folder \- please contact your PM if you do not have access\*\**  
-* In your own words, what is this project about? What is the goal of this project?   
-* Who is the client for the project?  
-* Who are the client contacts for the project?  
-* What class was this project part of?
+## Project Information
 
-***Dataset Information***
+Project Name
 
-* What data sets did you use in your project? Please provide a link to the data sets, this could be a link to a folder in your GitHub Repo, Spark\! owned Google Drive Folder for this project, or a path on the SCC, etc.  
-* Please provide a link to any data dictionaries for the datasets in this project. If one does not exist, please create a data dictionary for the datasets used in this project. **(Example of data dictionary)**   
-* What keywords or tags would you attach to the data set?  
-  * Domain(s) of Application: Computer Vision, Object Detection, OCR, Image Classification, Image Segmentation, Facial Recognition, NLP, Topic Modeling, Sentiment Analysis, Named Entity Recognition, Text Classification, Summarization, Anomaly Detection, Other   
-  * Sustainability, Health, Civic Tech, Voting, Housing, Policing, Budget, Education, Transportation, etc. 
+Pharos Intelligence: Extend the Data Universe
 
-*The following questions pertain to the datasets you used in your project.*   
-*Motivation* 
+GitHub Repository
 
-* For what purpose was the dataset created? Was there a specific task in mind? Was there a specific gap that needed to be filled? Please provide a description. 
+https://github.com/BU-Spark/ds-pharos-data-universe
+
+Google Drive Folder
+
+Pharos Intelligence: Extend The Data Universe (Spark! shared drive): https://drive.google.com/drive/folders/1TfV2TNIWSBpRAIn40I11R0AYD8RDkERr
+
+Cleaned and generated data is stored in Data/outputs/, with one subfolder per pipeline step. Raw inputs and reference files are stored in Data/raw/.
+
+Project Overview
+
+Pharos Intelligence maintains a national Postgres database built from IRS Form 990, 990-EZ and 990-PF filings. A 990 describes an organization's finances, but it does not describe the community the organization serves. This project extends the Pharos data by joining U.S. Census American Community Survey (ACS) data onto the 990 data. The join is made through location, by geocoding filer addresses to Census tracts with a ZIP code fallback, and through EIN matching, by linking private foundation grant recipients, who are usually reported by name only, to their EINs.
+
+The project had three goals. The first was to build a repeatable pipeline that places nonprofits in Census geography and joins ACS community indicators. The second was to match 990-PF grant recipients to EINs and document the achieved match rates, along with where matching breaks down (individuals, foreign recipients, government entities, and missing or ambiguous names). The third was to produce descriptive views made possible by the joined data: nonprofit density by type compared to community need (View 1), where foundation grant money lands, including donor-advised fund and regranter pass-throughs (View 2), and the mix of nonprofit types across communities (View 3).
+
+The work is descriptive. It does not score or predict the health of individual organizations, which is planned for a follow-on project.
+
+Client
+
+Pharos Intelligence, a social-impact data-as-a-service company that helps media outlets, nonprofits and social-sector leaders use data to strengthen the nonprofit ecosystem.
+
+Client Contacts
+
+Matthew Leger, Co-founder (matt_l@pharosintelligence.org)  
+Curt Savoie, Co-founder (curt_s@pharosintelligence.org)  
+Kyle Harper (kyle_h@pharosintelligence.org)
+
+Course
+
+DS 539, BU Spark!, Faculty of Computing & Data Sciences, Fall 2026
+
+## Dataset Information
+
+Source Datasets
+
+Pharos IRS 990 extracts, tax years 2024-2025. Client-provided CSV exports of the Pharos Postgres tables. The Form 990 tables used were the header (irs990_f9_p00_t00_header), summary (p01), mission (p03), balance sheet (p10) and Schedule I grants (si_p02_t01_grants_us_orgs_govts). These provided filer names, EINs, addresses, form types and Schedule I grants. They are stored in a client-owned Google Drive folder shared by Curt Savoie, with a shortcut in Data/raw/. Access is granted by the client.
+
+Pharos IRS 990-PF extracts, tax years 2024-2025. The tables used were the header (irs990pf_pf_p00_t00_header), analysis of revenue and expenses (p01), balance sheets (p02), summary of direct charitable activities (p08a) and supplementary information, which contains grants paid (p14_t03). These provided private foundation filers and every grant they reported, including recipient name, address, amount and purpose. They are stored in the same client-owned folder.
+
+IRS Exempt Organizations Business Master File (EO BMF), regional files eo1 through eo4. Used as the reference list of tax-exempt organizations for matching grant recipients to EINs, and as the source of NTEE codes for nonprofit type. Source: https://www.irs.gov/charities-non-profits/exempt-organizations-business-master-file-extract-eo-bmf. A cleaned copy is stored at Data/outputs/pf_recipient_matching/bmf_clean.parquet.
+
+IRS Publication 78 and the Automatic Revocation of Exemption list. Used as additional EIN references for matching and to flag organizations that lost exempt status. Sources: https://apps.irs.gov/pub/epostcard/data-download-pub78.zip and https://apps.irs.gov/pub/epostcard/data-download-revocation.zip.
+
+U.S. Census Bureau ACS 5-year estimates, 2020-2024 release, tract level. Pulled from the Census Data API (https://api.census.gov/data/2024/acs/acs5) by src/04_acs_pull.py and src/task2-zip-fallback-acs/. Variables include population, median household income, poverty, unemployment, educational attainment, age, race and ethnicity, and rent burden.
+
+U.S. Census Geocoder, batch address service (benchmark Public_AR_Current, vintage ACS2024_Current). Used to convert filer and grant recipient addresses to Census tracts. Source: https://geocoding.geo.census.gov/geocoder/.
+
+2020 ZCTA-to-tract relationship file and 2024 Connecticut tract Gazetteer. Used for the ZIP code fallback for PO boxes and addresses the geocoder could not match. Source: https://www2.census.gov/geo/docs/maps-data/data/rel2020/zcta520/tab20_zcta520_tract20_natl.txt.
+
+Census cartographic boundary and TIGER/Line shapefiles for tracts, county subdivisions (towns) and ZCTAs. Used for map boundaries in the views. Source: https://www2.census.gov/geo/tiger/.
+
+Datasets Created by the Team
+
+All team-created datasets are stored in the Spark! Google Drive under Data/outputs/.
+
+ne_geocoding/ contains New England 990 and 990-PF filer addresses geocoded to tracts, with ZIP fallback placement (ne_placement_org.csv, ne_placement_filing.csv).
+
+acs_kpi1/ contains the Massachusetts tract table with ACS indicators and KPI 1, nonprofits per 1,000 residents (ma_tract_kpi1.csv).
+
+pf_recipient_matching/ contains the cleaned IRS reference files and every 990-PF grant with its EIN match result and method (pf_recipients_matched.parquet, bmf_clean.parquet, reference_name_index.parquet).
+
+fuzzy_matching/ contains fuzzy name matches for grants left unmatched by exact matching, and the match rate tables.
+
+ne_matching/ contains New England grant matches, match rates by filer and recipient state, reasons grants went unmatched, and donor-advised fund and regranter labels.
+
+ne_recipient_placement/ contains grant recipients placed in Census geography.
+
+view1_density_by_type/, view2_where_money_lands/, view3_nonprofit_mix/ and combined_map/ contain the tract- and town-level tables and maps behind the three enrichment views.
+
+milestone2_ma/ contains the earlier Massachusetts-only geocoding and the Milestone 1 data quality checks, kept for reference.
+
+Data Dictionaries
+
+The Pharos client data dictionary (pharos - data_dictionary.csv) covers all 990 and 990-PF tables and fields. It was provided by the client and is stored in the client-owned Drive folder with the extracts.
+
+The team working data dictionary (DS539 pharos_working_data_dictionary.xlsx) covers the tables and fields used in this project. It is stored in Data/raw/reference/.
+
+Columns created by the team are documented with type, description and allowed values in ne_matching_new_columns.csv and ne_passthrough_new_columns.csv (Data/outputs/ne_matching/) and view2_new_columns.csv (Data/outputs/view2_where_money_lands/). Column descriptions for each pipeline step are also included in the README in each src/ folder of the GitHub repository.
+
+ACS variables are defined in the Census variable list: https://api.census.gov/data/2024/acs/acs5/variables.html.
+
+Keywords
+
+Domain of application: entity resolution and record linkage, geocoding and geospatial analysis, data integration (ETL).
+
+Topics: civic tech, nonprofits and philanthropy, Census and demographics, economic need, public finance.
+
+## Motivation
+
+Each source dataset was created for its own purpose. IRS 990 filings exist for tax compliance and public transparency, and Pharos restructures the IRS's monthly XML releases into relational tables so the filings can be analyzed at scale. The IRS BMF, Publication 78 and revocation list are IRS reference lists of which organizations are tax-exempt and eligible to receive deductible donations. The ACS is the Census Bureau's ongoing survey of community social and economic conditions, published as small-area estimates.
+
+The integrated dataset built by the team was created to fill a specific gap. A 990 describes an organization's finances, but it cannot show whether the organization is located where community need is high, or where a foundation's grant money ends up. Two problems stood in the way. First, 990s contain addresses but no Census geography, so joining community data required geocoding filer addresses to tracts, with a fallback for PO boxes and addresses that could not be matched. Second, 990-PF filers list grant recipients by name and address, usually without the recipient's EIN, which makes it difficult to link a grant to the organization that received it. The client expected a match ceiling of about 80 percent.
+
+The task was to make this join usable in production for Pharos, report accurate match rates, and demonstrate descriptive views the join makes possible: nonprofit concentration compared to economic need (nonprofit deserts versus over-concentration), where foundation money lands, and the mix of nonprofit types across communities. The data is intended for aggregate, descriptive analysis and not for scoring the health or risk of individual organizations.
 
 *Composition*
 
