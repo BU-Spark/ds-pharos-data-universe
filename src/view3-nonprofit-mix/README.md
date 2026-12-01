@@ -5,8 +5,9 @@ Which types of nonprofits exist in high-poverty vs. low-poverty areas of Massach
 | File | What it is |
 |---|---|
 | `view3_nonprofit_mix.ipynb` | The notebook (Google Colab). Builds the need groups, mix and presence tables, charts and map. |
+| `view3_nonprofit_mix.py` | The same logic as a script for the Airflow pipeline: input and output paths are arguments, no upload cells. Produces the same files as the notebook. |
 
-## Inputs (from Google Drive, `outputs/view1_density_by_type/`)
+## Inputs (from the team Drive, `outputs/view1_density_by_type/`)
 | Input | Comes from |
 |---|---|
 | `tracts_by_type.csv` | View 1: tract population, poverty, income, college flag and organizations by NTEE category |
@@ -20,6 +21,19 @@ Organizations come from `ne_placement_org.csv` (New England placement) through V
 3. The last cell downloads all outputs as one zip file.
 
 Settings are in the Config cell (`NEED_VAR`, `SPLIT`, `LOW_POP`), the same as View 1.
+
+## How to run (script / Airflow)
+```bash
+python src/view3-nonprofit-mix/view3_nonprofit_mix.py \
+    --tracts data/outputs/view1_density_by_type/tracts_by_type.csv \
+    --towns  data/outputs/view1_density_by_type/towns_by_type.csv \
+    --out-dir data/outputs/view3_nonprofit_mix
+```
+- `--skip-charts`, `--skip-map`: write only the CSV tables (the map downloads tract boundaries from census.gov).
+- `--boundaries PATH`: use a local Massachusetts tract boundary file instead of downloading.
+- Each run also writes `view3_run_summary.json` (row counts, need groups, key results) for the pipeline log.
+- An Airflow task can also import it: `from view3_nonprofit_mix import run; run(tracts, towns, out_dir)`.
+- Needs pandas and numpy; charts need matplotlib; the map needs geopandas and folium.
 
 ## Method
 - **Need groups:** areas with 500+ residents are split by poverty rate. High need = top quarter (tracts: 14.2%+), low need = bottom quarter (4.3% or less). Same need measure and cut-off as View 1.
@@ -45,6 +59,7 @@ In high-need tracts, a larger share of nonprofits are human services, but high-n
 | `view3_tracts.html` | Interactive map: need group and share of each category |
 | `view3_mix_share_tracts.png`, `view3_mix_share_towns.png`, `view3_presence_tracts.png` | Charts |
 | `view3_mix_summary_*.csv`, `view3_presence_summary_*.csv` | Summary tables |
+| `view3_run_summary.json` | Run log: row counts and key results (script only) |
 
 ## Limitations
 - Organizations are placed at their filing address, not where they provide services.

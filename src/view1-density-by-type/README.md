@@ -5,6 +5,7 @@ This view updates the Milestone 3 density maps based on the client's feedback at
 | File | What it is |
 |---|---|
 | `view1_density_by_type.ipynb` | The notebook. It builds the tract and town tables, the desert classification and the maps. |
+| `view1_density_by_type.py` | The same steps as a command-line script that takes file paths as arguments, for the pipeline (Airflow). |
 | `ntee_groups.py` | The NTEE category grouping, shared with View 3 (nonprofit mix) so both views use the same categories. |
 
 ## What changed from Milestone 3, and why
@@ -40,6 +41,30 @@ The notebook also downloads these directly from the Census Bureau:
 4. The last cell downloads all outputs as one zip file.
 
 Change settings only in the Config cell: `SPLIT`, `LOW_POP`, `STUDENT_POVERTY_SHARE`, `SMALL_TOWN`, and the NTEE categories.
+
+## How to run as a script (pipeline / Airflow)
+
+`view1_density_by_type.py` runs the same steps as the notebook with no upload or download cells, so a pipeline task can call it:
+
+```bash
+export CENSUS_API_KEY=...   # read from the environment; never put it in code
+python view1_density_by_type.py \
+    --placement ne_placement_org.csv \
+    --tracts ma_tract_kpi1.csv \
+    --ntee ma_bmf_ntee.csv \
+    --out view1_density_by_type
+```
+
+| Argument | Meaning |
+|---|---|
+| `--placement` | New England placement file (Massachusetts rows are used) |
+| `--tracts` | Tract ACS values from the ZIP fallback / ACS step |
+| `--ntee` | CSV with `EIN` and `NTEE_CD` columns, or `bmf_clean.parquet` |
+| `--out` | Output folder (default `view1_density_by_type`) |
+| `--geo-cache` | Folder for downloaded Census boundary files (default `geo_cache`), reused on later runs |
+| `--no-maps` | Write the CSV tables only, skipping the PNG and HTML maps (faster, for loading into Postgres) |
+
+It needs network access to the Census API and boundary files, and these packages: pandas, numpy, requests, geopandas, matplotlib, folium (plus pyarrow for a `.parquet` NTEE file). Settings are in the Config section at the top of the script. If you change them, change the notebook too, so both give the same results.
 
 ## Method
 
