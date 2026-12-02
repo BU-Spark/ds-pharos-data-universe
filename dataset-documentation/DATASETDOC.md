@@ -464,7 +464,13 @@ Things That Affect Future Use
 - **Different counting bases:** rates are reported per filing, per organization, per grant row or per dollar, and these give different numbers. For example, recipient placement is 76.4% of dollars at tract level, but View 2 shows 67% because it also includes unmatched grants placed by the ZIP code on the grant. View 2 also keeps only each foundation's latest tax year.
 - **Geographic scope:** placement covers the six New England states, but the views and ACS tables cover Massachusetts only. Recipients registered outside New England (1,438 recipients, $378M) are not placed, even if their grants came from New England foundations.
 
-* Are there tasks for which the dataset should not be used? If so, please provide a description.
+Uses to Avoid
+
+- **Judging individual organizations:** the data should not be used to rate, rank or flag any single nonprofit or foundation as failing, at risk or underperforming, or to decide funding for a specific organization. Filing data is 1+ years old, many organizations are placed only by ZIP code, and some EIN matches are uncertain.
+- **Identifying individuals:** the raw 990-PF grant lines include names of people who received grants (such as scholarships), and some small foundations file from a home address. The data should not be used to look up, profile or contact individuals.
+- **Labeling communities:** "nonprofit desert", "funding gap" and "high need" describe counts and survey estimates for an area. They should not be presented as proof that a community is underserved without local context, since organizations based nearby may serve it.
+- **Causal claims:** the views are descriptive. They do not show that nonprofits or grants cause changes in poverty or other community outcomes.
+- **Precise location decisions or other regions:** ZIP-based placements should not be treated as exact tract locations, and Massachusetts results should not be generalized to other states or the whole country without re-running the pipeline for those areas.
 
 ## Distribution
 
