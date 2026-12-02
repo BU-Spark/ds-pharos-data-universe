@@ -7,7 +7,7 @@ triggers them in order and waits for each to finish.
     pharos_master
       start_run ─> step1_extract ─> step2_match ─> step3_geocode ─> step4_views ─> step5_load ─> finish_run
 
-Every task logs to pharos_ext.pipeline_runs / run_metrics under the master
+Every task logs to irs_analysis.pipeline_runs / run_metrics under the master
 run's run_id, so one run = one row in pipeline_runs with all its numbers.
 Each step DAG can also be triggered on its own (it then opens its own run).
 
@@ -20,14 +20,22 @@ Setup (local Airflow):
     airflow standalone
 
 Trigger params (master DAG, passed down to the steps):
-    rerun_matching   False = use the published matching outputs and log their rates;
-                     True  = rerun fuzzy_match.py + match_rate_table.py first
-    rerun_geocoding  False = use the published placement files;
-                     True  = rerun the New England geocoding scripts (needs Census API access)
-    pull_acs         True  = pull ACS 5-year tract data for the six states (needs CENSUS_API_KEY)
-    match_sample     sample used by the matching scripts (filer_ma, recipient_ma, all)
+    rerun_view1  False = use the published View 1 tables;
+                 True  = rerun View 1 from the placement file (needs CENSUS_API_KEY, internet,
+                         and data/outputs/view1_inputs/ma_tract_kpi1.csv + ma_bmf_ntee.csv)
+    build_map    True  = build the combined interactive map at the end of step 4
+                         (downloads Census boundary files on the first run, then cached)
 
-Works on Airflow 3.x (tested on 3.1.8) and 2.x.
+What runs where:
+    step 1 extract  checks the client's IRS extracts
+    step 2 match    checks the New England matching outputs (Colab, src/ne-matching) and logs
+                    the published match rates by state
+    step 3 geocode  checks filer and recipient placement (needs a manual Census batch upload)
+    step 4 views    runs View 1 (optional) and View 3, checks View 2 (Colab), builds the map (optional)
+    step 5 load     loads every table in src/pipeline/schema.yml, recomputes match rates from the
+                    grants table and compares them with the published ones, exports the dictionary
+
+Tested on Airflow 3.0.3 and 3.1.8.
 """
 import os
 import sys
@@ -52,12 +60,12 @@ DEFAULT_ARGS = {"owner": "pharos-ds539", "retries": 0, "retry_delay": timedelta(
 COMMON = dict(start_date=datetime(2026, 1, 1), catchup=False, default_args=DEFAULT_ARGS,
               render_template_as_native_obj=True, tags=["pharos"])
 PARAMS = {
-    "rerun_matching": Param(False, type="boolean", description="Rerun fuzzy matching + match-rate table"),
-    "rerun_geocoding": Param(False, type="boolean", description="Rerun New England geocoding scripts"),
-    "pull_acs": Param(False, type="boolean", description="Pull ACS 5-year tract data (needs CENSUS_API_KEY)"),
-    "match_sample": Param("filer_ma", enum=["filer_ma", "recipient_ma", "all"], description="Matching sample"),
+    "rerun_view1": Param(False, type="boolean",
+                         description="Rerun View 1 from the placement file (needs CENSUS_API_KEY and internet)"),
+    "build_map": Param(False, type="boolean",
+                       description="Build the combined interactive map (downloads Census boundaries the first time)"),
 }
-NE_STATE_FIPS = ["09", "23", "25", "33", "44", "50"]  # CT ME MA NH RI VT
+OUT = "data/outputs"
 
 
 def _dsn_env():
@@ -131,92 +139,88 @@ def flag_is_set(name, **context):
 # ---------- step 1: extract ----------
 
 @dag(dag_id="pharos_step1_extract", schedule=None, params=PARAMS, **COMMON,
-     doc_md="Check the client's IRS extracts (log which are present and their size). "
-            "Optionally pull ACS 5-year tract data for the six New England states.")
+     doc_md="Check the client's IRS extracts in data/raw (log which are present and their size).")
 def step1_extract():
     def body(rid):
         check = _bash("check_extracts", f"{PY} src/pipeline/steps.py check-extracts --run-id {RUN_ID}")
-        gate = flag_is_set.override(task_id="pull_acs_enabled")("pull_acs")
-        pulls = [_bash(f"pull_acs_{f}", f"{PY} src/04_acs_pull.py --state {f} --county '*'") for f in NE_STATE_FIPS]
-        done = _bash("extract_done", "echo extract step done", trigger_rule="none_failed")
-        rid >> check >> gate >> pulls >> done
-        check >> done
-        return check, done
+        rid >> check
+        return check, check
     _with_run_log(body)
 
 
 # ---------- step 2: match ----------
 
 @dag(dag_id="pharos_step2_match", schedule=None, params=PARAMS, **COMMON,
-     doc_md="PF grant recipients -> EINs. Checks the Task 3 matching outputs, optionally reruns fuzzy "
-            "matching and the match-rate table, then logs match rates (rows and dollars, standard and strict, "
-            "before/after fuzzy) to run_metrics.")
+     doc_md="PF grant recipients -> EINs for New England. The matching runs in Colab (src/ne-matching); "
+            "this step checks its outputs and logs the published match rates by foundation and recipient state.")
 def step2_match():
     def body(rid):
-        # TODO(workstream 2): Task 3 is a Colab notebook (task3_pf_recipient_matching.ipynb).
-        # Once it is a script, run it here instead of only checking its outputs.
-        check = _bash("check_task3_outputs", f"{PY} src/pipeline/steps.py check-match-inputs --run-id {RUN_ID}")
-        gate = flag_is_set.override(task_id="rerun_matching_enabled")("rerun_matching")
-        fuzzy = _bash("fuzzy_match", f"{PY} src/fuzzy_matching/fuzzy_match.py --sample {{{{ params.match_sample }}}}",
-                      execution_timeout=timedelta(hours=3))
-        table = _bash("match_rate_table", f"{PY} src/fuzzy_matching/match_rate_table.py --sample {{{{ params.match_sample }}}}")
-        rates = _bash("log_match_rates", f"{PY} src/pipeline/steps.py log-match-rates --sample {{{{ params.match_sample }}}} "
-                      f"--run-id {RUN_ID}", trigger_rule="none_failed")
-        rid >> check >> gate >> fuzzy >> table >> rates
-        check >> rates
+        check = _bash("check_match_outputs", f"{PY} src/pipeline/steps.py check-match-outputs --run-id {RUN_ID}")
+        rates = _bash("log_published_match_rates", f"{PY} src/pipeline/steps.py log-match-rates --run-id {RUN_ID}")
+        rid >> check >> rates
         return check, rates
     _with_run_log(body)
 
 
 # ---------- step 3: geocode ----------
 
-GEOCODE_SCRIPTS = ["01_extract_ne_addresses.py", "02_clean_ne_addresses.py", "03_census_batches.py",
-                   "04_submit_census_batches.py", "05_merge_geocode_results.py", "07_apply_retry.py",
-                   "08_zip_fallback.py"]
-
-
 @dag(dag_id="pharos_step3_geocode", schedule=None, params=PARAMS, **COMMON,
-     doc_md="Filer address -> census tract (direct geocode, retry, ZIP fallback). Optionally reruns the "
-            "New England geocoding scripts; always checks the placement files and logs their size and age.")
+     doc_md="Filer and grant-recipient addresses -> census tracts. Geocoding needs a manual upload to the Census "
+            "batch geocoder (src/task3-newengland-geocoding, src/task3-recipient-geocoding); this step checks the "
+            "placement files and logs their size and age.")
 def step3_geocode():
     def body(rid):
-        gate = flag_is_set.override(task_id="rerun_geocoding_enabled")("rerun_geocoding")
-        # 06 / 06b (retry batches) need a manual upload to the Census website, so they are not
-        # in the automatic chain; 07 applies whatever retry results are already in the folder.
-        prev = gate
-        for s in GEOCODE_SCRIPTS:
-            t = _bash("geocode_" + s.split("_", 1)[0],
-                      f"cd src/task3-newengland-geocoding && {PY} {s}", execution_timeout=timedelta(hours=2))
-            prev >> t
-            prev = t
-        # The check must not be a direct child of the short-circuit gate, or it is skipped with the scripts.
         check = _bash("check_placement_outputs",
-                      f"{PY} src/pipeline/steps.py check-geocode-outputs --run-id {RUN_ID}", trigger_rule="none_failed")
-        rid >> gate
+                      f"{PY} src/pipeline/steps.py check-geocode-outputs --run-id {RUN_ID}")
         rid >> check
-        prev >> check
-        return gate, check
+        return check, check
     _with_run_log(body)
 
 
-# ---------- step 4: views (ACS join, NTEE, View 1, View 3) ----------
+# ---------- step 4: views (ACS join, View 1, View 3, View 2 check, combined map) ----------
+
+VIEW1 = (f"{PY} src/view1-density-by-type/view1_density_by_type.py "
+         f"--placement {OUT}/ne_geocoding/placement/ne_placement_org.csv "
+         f"--tracts {OUT}/view1_inputs/ma_tract_kpi1.csv --ntee {OUT}/view1_inputs/ma_bmf_ntee.csv "
+         f"--out {OUT}/view1_density_by_type --geo-cache data/cache/geo --no-maps")
+VIEW3 = (f"{PY} src/view3-nonprofit-mix/view3_nonprofit_mix.py "
+         f"--tracts {OUT}/view1_density_by_type/tracts_by_type.csv --towns {OUT}/view1_density_by_type/towns_by_type.csv "
+         f"--out-dir {OUT}/view3_nonprofit_mix --skip-charts --skip-map")
+V2 = f"{OUT}/view2_where_money_lands"
+MAP = (f"mkdir -p {OUT}/combined_map && "
+       f"V2=''; [ -f {V2}/view2_tracts.csv ] && V2='--view2-tracts {V2}/view2_tracts.csv --view2-towns {V2}/view2_towns.csv'; "
+       f"{PY} src/combined-map/combined_map.py "
+       f"--view1-tracts {OUT}/view1_density_by_type/tracts_by_type.csv --view1-towns {OUT}/view1_density_by_type/towns_by_type.csv "
+       f"$V2 --view3-tracts {OUT}/view3_nonprofit_mix/view3_tracts.csv --view3-towns {OUT}/view3_nonprofit_mix/view3_towns.csv "
+       f"--out {OUT}/combined_map/combined_map.html --geo-cache data/cache/geo")
+
 
 @dag(dag_id="pharos_step4_views", schedule=None, params=PARAMS, **COMMON,
-     doc_md="ACS join and the view tables (NTEE categories, View 1 density vs. need, View 3 nonprofit mix). "
-            "These are notebooks today, so this step checks their published outputs.")
+     doc_md="Views: optionally reruns View 1 (density vs. need, joins ACS), always reruns View 3 (nonprofit mix) "
+            "from View 1's tables, checks View 2 (Colab) and the other view outputs, and optionally builds the "
+            "combined interactive map.")
 def step4_views():
     def body(rid):
-        # TODO(workstreams 3 & 4): replace with the view scripts once the notebooks are converted.
+        gate_v1 = flag_is_set.override(task_id="rerun_view1_enabled")("rerun_view1")
+        view1 = _bash("view1_density_by_type", VIEW1, execution_timeout=timedelta(hours=1))
+        # Not a direct child of the gate, so it runs whether or not View 1 was rerun.
+        view3 = _bash("view3_nonprofit_mix", VIEW3, trigger_rule="none_failed")
         check = _bash("check_view_outputs", f"{PY} src/pipeline/steps.py check-view-outputs --run-id {RUN_ID}")
-        rid >> check
-        return check, check
+        gate_map = flag_is_set.override(task_id="build_map_enabled")("build_map")
+        build_map = _bash("combined_map", MAP, execution_timeout=timedelta(hours=1))
+        done = _bash("views_done", "echo views step done", trigger_rule="none_failed")
+        rid >> gate_v1 >> view1 >> view3
+        rid >> view3
+        view3 >> check >> gate_map >> build_map >> done
+        check >> done
+        return gate_v1, done
     _with_run_log(body)
 
 
 # ---------- step 5: load ----------
 
 @dag(dag_id="pharos_step5_load", schedule=None, params=PARAMS, **COMMON,
-     doc_md="Load every table in src/pipeline/schema.yml into the pharos_ext schema (with checks), "
+     doc_md="Load every table in src/pipeline/schema.yml into the irs_analysis schema (with checks), "
             "refresh the data dictionary, and log row counts, placement rates and cross-checks.")
 def step5_load():
     def body(rid):
@@ -256,17 +260,16 @@ def finish_run_failed(pharos_run_id):
 
 @dag(dag_id="pharos_master", schedule=None, params=PARAMS, **COMMON,
      doc_md="Runs the five Pharos step DAGs in order (extract, match, geocode, views, load) under one "
-            "run_id. Set a monthly schedule to follow the IRS data refresh.")
+            "run_id. Set a monthly schedule (e.g. schedule=\"@monthly\") to follow the IRS data refresh.")
 def master():
     rid = start_run()
     conf = {"run_id": "{{ ti.xcom_pull(task_ids='start_run') }}",
-            "rerun_matching": "{{ params.rerun_matching }}", "rerun_geocoding": "{{ params.rerun_geocoding }}",
-            "pull_acs": "{{ params.pull_acs }}", "match_sample": "{{ params.match_sample }}"}
+            "rerun_view1": "{{ params.rerun_view1 }}", "build_map": "{{ params.build_map }}"}
     prev = rid
     triggers = []
     for dag_id in STEPS:
         t = TriggerDagRunOperator(task_id=f"run_{dag_id.replace('pharos_', '')}", trigger_dag_id=dag_id,
-                                  conf=conf, wait_for_completion=True, poke_interval=10,
+                                  conf=conf, wait_for_completion=True, poke_interval=10, deferrable=True,
                                   allowed_states=["success"], failed_states=["failed"])
         prev >> t
         prev = t

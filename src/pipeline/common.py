@@ -6,7 +6,7 @@ Connection: set PHAROS_PG_DSN, e.g.
     export PHAROS_PG_DSN="postgresql://user:password@localhost:5432/pharos"
 Never commit the DSN; put it in .env (already in .gitignore).
 
-Schema: comes from schema.yml (pharos_ext). Override with PHAROS_SCHEMA to test
+Schema: comes from schema.yml (irs_analysis). Override with PHAROS_SCHEMA to test
 in a scratch schema without touching the real one.
 """
 import os
@@ -33,6 +33,16 @@ def load_config():
             c.setdefault("from", c["name"])
             c.setdefault("nullable", c["name"] not in t["key"])
     return cfg
+
+
+def allowed_text(c):
+    """Allowed values / range as shown in the data dictionary."""
+    if "allowed" in c:
+        return ", ".join(map(str, c["allowed"]))
+    if "range" in c:
+        lo, hi = c["range"]
+        return f">= {lo}" if hi is None else f"<= {hi}" if lo is None else f"{lo} to {hi}"
+    return None
 
 
 def qualified(cfg, table):
@@ -104,6 +114,7 @@ CREATE TABLE IF NOT EXISTS {s}.table_catalog (
     last_loaded_run_id bigint,
     last_loaded_at     timestamptz
 );
+ALTER TABLE {s}.table_catalog ADD COLUMN IF NOT EXISTS notes text;
 """
 
 

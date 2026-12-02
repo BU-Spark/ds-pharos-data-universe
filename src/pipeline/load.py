@@ -1,5 +1,5 @@
 """
-Step 5: load pipeline outputs into the pharos_ext schema in Postgres.
+Step 5: load pipeline outputs into the irs_analysis schema in Postgres.
 
 For each table in schema.yml:
   1. create the table if it doesn't exist (and add any new columns from schema.yml)
@@ -29,8 +29,8 @@ import pandas as pd
 from psycopg import sql
 
 sys.path.insert(0, str(__import__("pathlib").Path(__file__).resolve().parent))
-from common import (REPO_ROOT, connect, ensure_meta, finish_run, load_config,  # noqa: E402
-                    log_metrics, qualified, start_run)
+from common import (REPO_ROOT, allowed_text, connect, ensure_meta, finish_run,  # noqa: E402
+                    load_config, log_metrics, qualified, start_run)
 
 log = logging.getLogger("load")
 STEP = "load"
@@ -52,7 +52,13 @@ def column_ddl(c, key):
             sql.Identifier(c["name"]), sql.SQL(", ").join(sql.Literal(str(v)) for v in c["allowed"])))
     if "pattern" in c:
         parts.append(sql.SQL("CHECK ({} ~ {})").format(sql.Identifier(c["name"]), sql.Literal(c["pattern"])))
+    lo, hi = c.get("range", [None, None])
+    if lo is not None:
+        parts.append(sql.SQL("CHECK ({} >= {})").format(sql.Identifier(c["name"]), sql.Literal(lo)))
+    if hi is not None:
+        parts.append(sql.SQL("CHECK ({} <= {})").format(sql.Identifier(c["name"]), sql.Literal(hi)))
     return sql.SQL(" ").join(parts)
+
 
 
 def ensure_table(conn, cfg, t):
@@ -89,16 +95,16 @@ def sync_dictionary(conn, cfg):
     for t in cfg["tables"].values():
         for i, c in enumerate(t["columns"], 1):
             rows.append((t["name"], c["name"], i, c["type"], c["name"] in t["key"], c["nullable"],
-                         ", ".join(map(str, c["allowed"])) if "allowed" in c else None,
+                         allowed_text(c),
                          c["description"], c["from"]))
         conn.execute(
-            f"""INSERT INTO {s}.table_catalog (table_name, description, grain, key_columns, source_file, load_mode, owner, scope)
-                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+            f"""INSERT INTO {s}.table_catalog (table_name, description, grain, key_columns, source_file, load_mode, owner, scope, notes)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
                 ON CONFLICT (table_name) DO UPDATE SET description = EXCLUDED.description, grain = EXCLUDED.grain,
                   key_columns = EXCLUDED.key_columns, source_file = EXCLUDED.source_file,
-                  load_mode = EXCLUDED.load_mode, owner = EXCLUDED.owner, scope = EXCLUDED.scope""",
+                  load_mode = EXCLUDED.load_mode, owner = EXCLUDED.owner, scope = EXCLUDED.scope, notes = EXCLUDED.notes""",
             (t["name"], t["description"].strip(), t["grain"], ", ".join(t["key"]), t.get("source"),
-             str(t["load_mode"]), t.get("owner"), t.get("scope")))
+             str(t["load_mode"]), t.get("owner"), t.get("scope"), t.get("notes")))
     with conn.cursor() as cur:
         cur.executemany(f"INSERT INTO {s}.data_dictionary VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)", rows)
 
@@ -106,6 +112,10 @@ def sync_dictionary(conn, cfg):
 # ---------- reading the source file ----------
 
 INT_TYPES = {"smallint", "integer", "bigint"}
+_INT_RE = r"^-?[0-9]+$"
+_NUM_RE = r"^-?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?$"
+TYPE_PATTERNS = {"smallint": _INT_RE, "integer": _INT_RE, "bigint": _INT_RE,
+                 "numeric": _NUM_RE, "double precision": _NUM_RE, "boolean": r"^(true|false)$"}
 
 
 def read_source(t):
@@ -185,6 +195,24 @@ def load_table(cfg, t, run_id):
                     col, col, sql.Literal(c["pattern"]))).fetchone()[0]
                 if n:
                     checks[f"bad_pattern:{c['name']}"] = n
+            # values that can't be converted to the column's type (clearer than a cast error later)
+            type_re = TYPE_PATTERNS.get(c["type"])
+            if type_re:
+                n = conn.execute(sql.SQL("SELECT count(*) FROM stg WHERE {} IS NOT NULL AND {} !~ {}").format(
+                    col, col, sql.Literal(type_re))).fetchone()[0]
+                if n:
+                    checks[f"bad_type:{c['name']}"] = n
+            if "range" in c and not checks.get(f"bad_type:{c['name']}"):
+                lo, hi = c["range"]
+                conds = []
+                if lo is not None:
+                    conds.append(sql.SQL("{}::numeric < {}").format(col, sql.Literal(lo)))
+                if hi is not None:
+                    conds.append(sql.SQL("{}::numeric > {}").format(col, sql.Literal(hi)))
+                n = conn.execute(sql.SQL("SELECT count(*) FROM stg WHERE {} IS NOT NULL AND ({})").format(
+                    col, sql.SQL(" OR ").join(conds))).fetchone()[0]
+                if n:
+                    checks[f"out_of_range:{c['name']}"] = n
         metrics += [("check_" + k, "ALL", v) for k, v in checks.items()]
         failed = {k: v for k, v in checks.items() if v}
         if failed:
@@ -214,7 +242,8 @@ def load_table(cfg, t, run_id):
 
         # ---- table's own metrics (placement rates, match rates, ...) ----
         if t.get("metrics"):
-            q = t["metrics"].replace("{table}", qualified(cfg, name)).replace("{schema}", schema)
+            q = (t["metrics"].replace("{table}", qualified(cfg, name)).replace("{schema}", schema)
+                 .replace("{run_id}", str(int(run_id))))
             metrics += [tuple(r) for r in conn.execute(q).fetchall()]
 
         # ---- change vs. the last successful load of this table ----

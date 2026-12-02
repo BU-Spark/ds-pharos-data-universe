@@ -3,19 +3,19 @@ Checks and metric logging for each pipeline step, used by the Airflow DAGs
 (dags/pharos_pipeline.py). Each function can also be run by hand:
 
     python src/pipeline/steps.py check-extracts
-    python src/pipeline/steps.py check-match-inputs
-    python src/pipeline/steps.py log-match-rates --sample filer_ma
+    python src/pipeline/steps.py check-match-outputs
+    python src/pipeline/steps.py log-match-rates
     python src/pipeline/steps.py check-geocode-outputs
     python src/pipeline/steps.py check-view-outputs
 
 Every function logs to run_metrics under the given run_id (or a new manual run).
 
-Why "check" steps: some steps aren't scripts yet (the PF recipient matching is
-a Colab notebook; Views 1 and 3 are notebooks with upload cells; geocoding
-retries need a manual upload to the Census website). For those, the DAG checks
-that the published output files exist, logs their row counts and age, and the
-load step loads them. When a step becomes a script, swap its check for the
-script (see the TODOs in the DAG file).
+Why "check" steps: some steps run outside Airflow today. PF recipient matching
+and View 2 are Colab cells that read from the team Drive, and geocoding needs
+a manual upload to the Census batch geocoder. For those, the DAG checks that
+the published output files exist, logs their row counts and age, and the load
+step loads them. Views 1 and 3 and the combined map are scripts, so the DAG
+runs them directly.
 """
 import argparse
 import csv
@@ -31,14 +31,17 @@ sys.path.insert(0, str(REPO_ROOT / "src"))
 log = logging.getLogger("steps")
 
 # Published outputs each step must produce (paths relative to the repo root)
-MATCH_INPUTS = [
-    "data/raw/pf_recipient_matching/pf_recipients_matched.parquet",
-    "data/raw/pf_recipient_matching/pf_recipients_for_fuzzy.parquet",
-    "data/raw/pf_recipient_matching/reference_name_index.parquet",
+MATCH_OUTPUTS = [
+    "data/outputs/ne_matching/ne_grant_matches.csv",
+    "data/outputs/ne_matching/ne_grant_passthrough_labels.csv",
+    "data/outputs/ne_matching/ne_match_rates_by_filer_state.csv",
+    "data/outputs/ne_matching/ne_match_rates_by_recipient_state.csv",
+    "data/outputs/ne_matching/ne_unmatched_breakdown.csv",
 ]
 GEOCODE_OUTPUTS = [
     "data/outputs/ne_geocoding/placement/ne_placement_filing.csv",
     "data/outputs/ne_geocoding/placement/ne_placement_org.csv",
+    "data/outputs/ne_recipient_placement/ne_recipient_placement.csv",
 ]
 VIEW_OUTPUTS = [
     "data/outputs/ntee_categories/ne_org_ntee_categories.csv",
@@ -46,9 +49,13 @@ VIEW_OUTPUTS = [
     "data/outputs/view1_density_by_type/tracts_by_type.csv",
     "data/outputs/view1_density_by_type/towns_by_type.csv",
     "data/outputs/view1_density_by_type/org_tract_town.csv",
+    "data/outputs/view2_where_money_lands/view2_tracts.csv",
+    "data/outputs/view2_where_money_lands/view2_towns.csv",
     "data/outputs/view3_nonprofit_mix/view3_tracts.csv",
     "data/outputs/view3_nonprofit_mix/view3_towns.csv",
 ]
+MATCH_RATE_FILES = {"filer": "data/outputs/ne_matching/ne_match_rates_by_filer_state.csv",
+                    "recipient": "data/outputs/ne_matching/ne_match_rates_by_recipient_state.csv"}
 
 
 def count_rows(path):
@@ -96,31 +103,32 @@ def check_extracts(cfg, run_id):
         log.info("%s %s = %s", *m)
 
 
-def log_match_rates(cfg, run_id, sample="filer_ma"):
-    """Step 2: log the PF recipient match rates from match_rate_table.py's output."""
-    import config
-    path = Path(config.OUTPUT_DIR) / f"match_rate_summary_{sample}.csv"
-    if not path.exists():
-        raise FileNotFoundError(f"{path} not found; run src/fuzzy_matching/match_rate_table.py --sample {sample}")
+def log_match_rates(cfg, run_id):
+    """Step 2: log the published New England match rates (by foundation state and by recipient state).
+    The load step recomputes the foundation-state rates from the grants table and logs the difference."""
     metrics = []
-    with open(path, newline="") as f:
-        for r in csv.DictReader(f):
-            rate = "strict" if r["rate"].startswith("strict") else "standard"
-            dim = f"{rate}|{r['stage'].replace(' ', '_')}"
-            metrics += [("match_rate_rows_pct", dim, round(100 * float(r["match_rate_rows"]), 2)),
-                        ("match_rate_dollars_pct", dim, round(100 * float(r["match_rate_dollars"]), 2)),
-                        ("eligible_rows", dim, int(r["eligible_rows"])),
-                        ("matched_rows", dim, int(r["matched_rows"])),
-                        ("gap_vs_benchmark_pts", dim, float(r["gap_vs_80_pts_rows"]))]
-    log_metrics(cfg, run_id, "match", f"pf_grants_{sample}", metrics)
+    for side, rel in MATCH_RATE_FILES.items():
+        path = REPO_ROOT / rel
+        if not path.exists():
+            raise FileNotFoundError(f"{path} not found; it is written by src/ne-matching/ne_match_rates_colab.py")
+        with open(path, newline="") as f:
+            for r in csv.DictReader(f):
+                dim = f"{side}:{'NE' if r['state'] == 'NE_TOTAL' else r['state']}"
+                metrics += [("published_match_rate_rows_pct", dim, float(r["pct_rows_matched"])),
+                            ("published_match_rate_before_fuzzy_pct", dim, float(r["pct_rows_matched_before_fuzzy"])),
+                            ("published_match_rate_strict_pct", dim, float(r["pct_rows_matched_strict"])),
+                            ("published_match_rate_dollars_pct", dim, float(r["pct_dollars_matched"])),
+                            ("published_eligible_rows", dim, int(r["eligible_rows"])),
+                            ("published_matched_rows", dim, int(r["matched_rows"]))]
+    log_metrics(cfg, run_id, "match", "grants", metrics)
     for m in metrics:
         log.info("%s %s = %s", *m)
 
 
 COMMANDS = {
     "check-extracts": lambda cfg, rid, a: check_extracts(cfg, rid),
-    "check-match-inputs": lambda cfg, rid, a: check_files(cfg, rid, "match", MATCH_INPUTS),
-    "log-match-rates": lambda cfg, rid, a: log_match_rates(cfg, rid, a.sample),
+    "check-match-outputs": lambda cfg, rid, a: check_files(cfg, rid, "match", MATCH_OUTPUTS),
+    "log-match-rates": lambda cfg, rid, a: log_match_rates(cfg, rid),
     "check-geocode-outputs": lambda cfg, rid, a: check_files(cfg, rid, "geocode", GEOCODE_OUTPUTS),
     "check-view-outputs": lambda cfg, rid, a: check_files(cfg, rid, "views", VIEW_OUTPUTS),
 }
@@ -130,7 +138,6 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("command", choices=list(COMMANDS))
     ap.add_argument("--run-id", type=int)
-    ap.add_argument("--sample", default="filer_ma")
     a = ap.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     cfg = load_config()

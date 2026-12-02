@@ -1,4 +1,4 @@
-# Single source of truth for the pharos_ext schema.
+# Single source of truth for the irs_analysis schema.
 #
 # Every table the pipeline loads into Postgres is defined here, column by column.
 # load.py reads this file to (1) create/upgrade the tables, (2) fill the
@@ -37,47 +37,152 @@
 #   Tables load in the order listed here, so lookups and org tables come
 #   before the area tables whose metrics cross-check against them.
 
-schema: pharos_ext
-
+schema: irs_analysis
 tables:
-
   filing_placement:
-    description: >
-      Where each New England 990 / 990-EZ / 990-PF filing is located: its census
-      tract, and how that tract was found (direct geocode, retry, or ZIP fallback).
+    description: |
+      Where each New England 990 / 990-EZ / 990-PF filing is located: its census tract, and how that tract was found (direct geocode, retry, or ZIP fallback).
     grain: one row per filing (EIN + tax year + form type)
-    key: [ein, tax_year, form_type]
+    key:
+    - ein
+    - tax_year
+    - form_type
     source: data/outputs/ne_geocoding/placement/ne_placement_filing.csv
-    load_mode: {replace_by: [tax_year]}
+    load_mode:
+      replace_by:
+      - tax_year
     owner: Workstream 3 - geocoding (Yunho Choi)
     scope: CT, MA, ME, NH, RI, VT; tax years 2024-2025
     columns:
-      - {name: ein, type: text, pattern: '^[0-9]{9}$', description: "Filer EIN, 9 digits with leading zeros."}
-      - {name: tax_year, type: smallint, description: "Tax year of the filing."}
-      - {name: form_type, type: text, allowed: ['990', '990EZ', '990-PF'], description: "IRS form filed. Part of the key because a few organizations file both a 990 and a 990-PF in the same year."}
-      - {name: record_id, type: text, nullable: false, description: "Pipeline ID of the address record (f9_* = 990/990-EZ header, pf_* = 990-PF header). Unique per row."}
-      - {name: org_name, type: text, description: "Organization name as filed."}
-      - {name: source_file, type: text, description: "IRS extract the filing came from."}
-      - {name: street_clean, type: text, description: "Cleaned street address line used for geocoding."}
-      - {name: city_clean, type: text, description: "Cleaned city."}
-      - {name: state, from: state_clean, type: text, allowed: [CT, MA, ME, NH, RI, VT], description: "Two-letter state of the filing address."}
-      - {name: zip5, type: text, pattern: '^[0-9]{5}$', description: "5-digit ZIP of the filing address."}
-      - {name: is_po_box, type: boolean, description: "True if the street line is a PO box (cannot be geocoded to a tract; placed by ZIP)."}
-      - {name: geocode_status, type: text, allowed: [eligible_street, po_box], description: "Whether the address was eligible for street geocoding."}
-      - {name: census_match_status, type: text, allowed: [Match, No_Match, Tie, Not_Submitted], description: "Result from the Census batch geocoder. Not_Submitted = PO box, never sent."}
-      - {name: fallback_reason, type: text, description: "Why the filing needed ZIP fallback (po_box, No_Match, Tie, no_house_number). Empty when geocoded directly."}
-      - {name: geocode_method, type: text, allowed: [tract_direct, tract_retry], description: "How a street address got its tract: first Census pass or the cleaned-address retry. Empty if not geocoded."}
-      - {name: latitude, type: double precision, description: "Census geocoder latitude (street matches only)."}
-      - {name: longitude, type: double precision, description: "Census geocoder longitude (street matches only)."}
-      - {name: placement_method, type: text, nullable: false, allowed: [tract_direct, tract_retry, zip_fallback_cluster, zip_fallback_area, unplaced], description: "How the final tract was chosen. zip_fallback_cluster = tract where the ZIP's geocoded organizations cluster; zip_fallback_area = tract with the largest land overlap with the ZIP; unplaced = no tract."}
-      - {name: placement_precision, type: text, nullable: false, allowed: [tract, zip_approx, none], description: "tract = exact geocode; zip_approx = estimated from ZIP; none = unplaced. Use to filter or flag tract-level maps."}
-      - {name: final_tract_geoid, type: text, pattern: '^[0-9]{11}$', description: "11-digit census tract GEOID (state+county+tract), 2020 tracts, CT on 2022 planning-region codes. Join key to ACS. Null when unplaced."}
-      - {name: final_county_fips, type: text, pattern: '^[0-9]{5}$', description: "5-digit county FIPS (first 5 digits of the tract GEOID). Null when unplaced."}
-      - {name: cluster_tract_orgs, type: integer, description: "ZIP fallback (cluster rule): directly geocoded organizations in the chosen tract for this ZIP."}
-      - {name: zip_geocoded_orgs, type: integer, description: "ZIP fallback (cluster rule): directly geocoded organizations in this ZIP overall."}
-      - {name: cluster_share, type: numeric, description: "cluster_tract_orgs / zip_geocoded_orgs. Higher = more confident ZIP placement."}
-      - {name: zcta_overlap_share, type: numeric, description: "ZIP fallback (area rule): share of the ZIP's land area that falls in the largest-overlap tract."}
-      - {name: n_tracts_in_zcta, type: integer, description: "Number of census tracts the ZIP (ZCTA) overlaps."}
+    - name: ein
+      type: text
+      pattern: ^[0-9]{9}$
+      description: 9-digit EIN of the filer; keep as text. The org file has one row per EIN.
+    - name: tax_year
+      type: smallint
+      description: 'Tax year of the filing (org file: tax year of the representative filing).'
+    - name: form_type
+      type: text
+      allowed:
+      - '990'
+      - 990EZ
+      - 990-PF
+      description: Return type.
+    - name: record_id
+      type: text
+      nullable: false
+      description: 'Source row ID: f9_<row> (990/990-EZ header) or pf_<row> (990-PF header). Unique per filing; in org_placement, the filing chosen to represent the EIN.'
+    - name: org_name
+      type: text
+      description: Organization name from the filing header.
+    - name: source_file
+      type: text
+      description: IRS header extract the record came from.
+    - name: street_clean
+      type: text
+      description: Filing street address, upper-cased and whitespace-cleaned (address lines 1 and 2 joined).
+    - name: city_clean
+      type: text
+      description: Filing city, upper-cased.
+    - name: state
+      from: state_clean
+      type: text
+      allowed:
+      - MA
+      - CT
+      - RI
+      - NH
+      - VT
+      - ME
+      description: Filing state (two-letter).
+    - name: zip5
+      type: text
+      pattern: ^[0-9]{5}$
+      description: 5-digit filing ZIP code; keep as text.
+    - name: is_po_box
+      type: boolean
+      description: Street address is a PO box (regex).
+    - name: geocode_status
+      type: text
+      allowed:
+      - eligible_street
+      - po_box
+      description: 'Address class before geocoding: eligible_street = sent to Census; po_box = not sent.'
+    - name: census_match_status
+      type: text
+      allowed:
+      - Match
+      - No_Match
+      - Tie
+      - Not_Submitted
+      description: Census batch geocoder result for the street address (Public_AR_Current / ACS2024_Current; MA reused from Milestone 2).
+    - name: fallback_reason
+      type: text
+      description: Why the record needed ZIP fallback; blank if placed at tract level.
+      allowed:
+      - po_box
+      - No_Match
+      - Tie
+      - no_house_number
+    - name: geocode_method
+      type: text
+      allowed:
+      - tract_direct
+      - tract_retry
+      description: How a tract was found from the street address; blank if not geocoded.
+    - name: latitude
+      type: double precision
+      description: Census geocoded latitude of the street address; blank if not geocoded.
+    - name: longitude
+      type: double precision
+      description: Census geocoded longitude of the street address; blank if not geocoded.
+    - name: placement_method
+      type: text
+      nullable: false
+      allowed:
+      - tract_direct
+      - tract_retry
+      - zip_fallback_cluster
+      - zip_fallback_area
+      - unplaced
+      description: How the final tract was assigned. tract_direct/tract_retry = Census geocode; zip_fallback_cluster = tract where the ZIP's geocoded orgs cluster; zip_fallback_area = tract with largest land overlap with the ZIP's ZCTA; unplaced = no tract.
+    - name: placement_precision
+      type: text
+      nullable: false
+      allowed:
+      - tract
+      - zip_approx
+      - none
+      description: Precision of the final tract.
+    - name: final_tract_geoid
+      type: text
+      pattern: ^[0-9]{11}$
+      description: 11-digit census tract GEOID (state + county + tract), 2020 tracts; CT uses 2022 planning-region county codes (110-190) to match ACS 2020-2024. Blank if unplaced; keep as text.
+    - name: final_county_fips
+      type: text
+      pattern: ^[0-9]{5}$
+      description: 5-digit county FIPS (first 5 digits of final_tract_geoid); blank if unplaced.
+    - name: cluster_tract_orgs
+      type: integer
+      description: 'ZIP cluster rule: number of geocoded orgs (unique EINs) with this ZIP in the chosen tract; blank if the ZIP has no geocoded orgs.'
+    - name: zip_geocoded_orgs
+      type: integer
+      description: 'ZIP cluster rule: number of geocoded orgs (unique EINs) with this ZIP in the state.'
+    - name: cluster_share
+      type: numeric
+      description: cluster_tract_orgs / zip_geocoded_orgs.
+      range:
+      - 0
+      - 1
+    - name: zcta_overlap_share
+      type: numeric
+      description: 'Area rule: share of the ZIP''s ZCTA land area in the largest-overlap tract; blank if the ZIP is not a ZCTA.'
+      range:
+      - 0
+      - 1
+    - name: n_tracts_in_zcta
+      type: integer
+      description: Number of tracts the ZIP's ZCTA overlaps.
     metrics: |
       SELECT 'rows' AS metric, state AS dimension, count(*)::numeric AS value FROM {table} GROUP BY state
       UNION ALL SELECT 'rows', 'ALL', count(*) FROM {table}
@@ -86,53 +191,155 @@ tables:
       UNION ALL SELECT 'placed_pct', state, round(100.0 * avg((placement_precision <> 'none')::int), 2) FROM {table} GROUP BY state
       UNION ALL SELECT 'placed_pct', 'ALL', round(100.0 * avg((placement_precision <> 'none')::int), 2) FROM {table}
       UNION ALL SELECT 'rows_by_method', placement_method, count(*) FROM {table} GROUP BY placement_method
-
   org_placement:
-    description: >
-      One location per organization, used as the shared organization list for all
-      views. Picks the filing with the best placement, then the latest tax year.
+    description: |
+      One location per organization, used as the shared organization list for all views. Picks the filing with the best placement, then the latest tax year.
     grain: one row per organization (EIN)
-    key: [ein]
+    key:
+    - ein
     source: data/outputs/ne_geocoding/placement/ne_placement_org.csv
     load_mode: replace_all
     owner: Workstream 3 - geocoding (Yunho Choi)
     scope: CT, MA, ME, NH, RI, VT; tax years 2024-2025
     columns:
-      - {name: ein, type: text, pattern: '^[0-9]{9}$', description: "Organization EIN, 9 digits with leading zeros."}
-      - {name: tax_year, type: smallint, nullable: false, description: "Tax year of the filing this location comes from. Join to filing_placement on (ein, tax_year, form_type) for that filing."}
-      - {name: form_type, type: text, nullable: false, allowed: ['990', '990EZ', '990-PF'], description: "Form of the filing this location comes from."}
-      - {name: n_filings, type: smallint, description: "Number of New England filings this EIN has in the data (2024-2025)."}
-      - {name: record_id, type: text, description: "record_id of the chosen filing."}
-      - {name: org_name, type: text, description: "Organization name as filed."}
-      - {name: source_file, type: text, description: "IRS extract the chosen filing came from."}
-      - {name: street_clean, type: text, description: "Cleaned street address line."}
-      - {name: city_clean, type: text, description: "Cleaned city."}
-      - {name: state, from: state_clean, type: text, allowed: [CT, MA, ME, NH, RI, VT], description: "Two-letter state."}
-      - {name: zip5, type: text, pattern: '^[0-9]{5}$', description: "5-digit ZIP."}
-      - {name: is_po_box, type: boolean, description: "True if the address is a PO box."}
-      - {name: geocode_status, type: text, allowed: [eligible_street, po_box], description: "See filing_placement."}
-      - {name: census_match_status, type: text, allowed: [Match, No_Match, Tie, Not_Submitted], description: "See filing_placement."}
-      - {name: fallback_reason, type: text, description: "See filing_placement."}
-      - {name: geocode_method, type: text, allowed: [tract_direct, tract_retry], description: "See filing_placement."}
-      - {name: latitude, type: double precision, description: "Census geocoder latitude (street matches only)."}
-      - {name: longitude, type: double precision, description: "Census geocoder longitude (street matches only)."}
-      - {name: placement_method, type: text, nullable: false, allowed: [tract_direct, tract_retry, zip_fallback_cluster, zip_fallback_area, unplaced], description: "See filing_placement."}
-      - {name: placement_precision, type: text, nullable: false, allowed: [tract, zip_approx, none], description: "See filing_placement."}
-      - {name: final_tract_geoid, type: text, pattern: '^[0-9]{11}$', description: "11-digit census tract GEOID. Join key to ACS and to the view tables."}
-      - {name: final_county_fips, type: text, pattern: '^[0-9]{5}$', description: "5-digit county FIPS."}
-      - {name: cluster_tract_orgs, type: integer, description: "See filing_placement."}
-      - {name: zip_geocoded_orgs, type: integer, description: "See filing_placement."}
-      - {name: cluster_share, type: numeric, description: "See filing_placement."}
-      - {name: zcta_overlap_share, type: numeric, description: "See filing_placement."}
-      - {name: n_tracts_in_zcta, type: integer, description: "See filing_placement."}
+    - name: ein
+      type: text
+      pattern: ^[0-9]{9}$
+      description: 9-digit EIN of the filer; keep as text. The org file has one row per EIN.
+    - name: tax_year
+      type: smallint
+      nullable: false
+      description: 'Tax year of the filing (org file: tax year of the representative filing).'
+    - name: form_type
+      type: text
+      nullable: false
+      allowed:
+      - '990'
+      - 990EZ
+      - 990-PF
+      description: Return type.
+    - name: n_filings
+      type: smallint
+      description: Number of filing records for this EIN in the 2024-2025 extract.
+    - name: record_id
+      type: text
+      description: 'Source row ID: f9_<row> (990/990-EZ header) or pf_<row> (990-PF header) of the filing chosen to represent the EIN.'
+    - name: org_name
+      type: text
+      description: Organization name from the filing header.
+    - name: source_file
+      type: text
+      description: IRS header extract the record came from.
+    - name: street_clean
+      type: text
+      description: Filing street address, upper-cased and whitespace-cleaned (address lines 1 and 2 joined).
+    - name: city_clean
+      type: text
+      description: Filing city, upper-cased.
+    - name: state
+      from: state_clean
+      type: text
+      allowed:
+      - MA
+      - CT
+      - RI
+      - NH
+      - VT
+      - ME
+      description: Filing state (two-letter).
+    - name: zip5
+      type: text
+      pattern: ^[0-9]{5}$
+      description: 5-digit filing ZIP code; keep as text.
+    - name: is_po_box
+      type: boolean
+      description: Street address is a PO box (regex).
+    - name: geocode_status
+      type: text
+      allowed:
+      - eligible_street
+      - po_box
+      description: 'Address class before geocoding: eligible_street = sent to Census; po_box = not sent.'
+    - name: census_match_status
+      type: text
+      allowed:
+      - Match
+      - No_Match
+      - Tie
+      - Not_Submitted
+      description: Census batch geocoder result for the street address (Public_AR_Current / ACS2024_Current; MA reused from Milestone 2).
+    - name: fallback_reason
+      type: text
+      description: Why the record needed ZIP fallback; blank if placed at tract level.
+      allowed:
+      - po_box
+      - No_Match
+      - Tie
+      - no_house_number
+    - name: geocode_method
+      type: text
+      allowed:
+      - tract_direct
+      - tract_retry
+      description: How a tract was found from the street address; blank if not geocoded.
+    - name: latitude
+      type: double precision
+      description: Census geocoded latitude of the street address; blank if not geocoded.
+    - name: longitude
+      type: double precision
+      description: Census geocoded longitude of the street address; blank if not geocoded.
+    - name: placement_method
+      type: text
+      nullable: false
+      allowed:
+      - tract_direct
+      - tract_retry
+      - zip_fallback_cluster
+      - zip_fallback_area
+      - unplaced
+      description: How the final tract was assigned. tract_direct/tract_retry = Census geocode; zip_fallback_cluster = tract where the ZIP's geocoded orgs cluster; zip_fallback_area = tract with largest land overlap with the ZIP's ZCTA; unplaced = no tract.
+    - name: placement_precision
+      type: text
+      nullable: false
+      allowed:
+      - tract
+      - zip_approx
+      - none
+      description: Precision of the final tract.
+    - name: final_tract_geoid
+      type: text
+      pattern: ^[0-9]{11}$
+      description: 11-digit census tract GEOID (state + county + tract), 2020 tracts; CT uses 2022 planning-region county codes (110-190) to match ACS 2020-2024. Blank if unplaced; keep as text.
+    - name: final_county_fips
+      type: text
+      pattern: ^[0-9]{5}$
+      description: 5-digit county FIPS (first 5 digits of final_tract_geoid); blank if unplaced.
+    - name: cluster_tract_orgs
+      type: integer
+      description: 'ZIP cluster rule: number of geocoded orgs (unique EINs) with this ZIP in the chosen tract; blank if the ZIP has no geocoded orgs.'
+    - name: zip_geocoded_orgs
+      type: integer
+      description: 'ZIP cluster rule: number of geocoded orgs (unique EINs) with this ZIP in the state.'
+    - name: cluster_share
+      type: numeric
+      description: cluster_tract_orgs / zip_geocoded_orgs.
+      range:
+      - 0
+      - 1
+    - name: zcta_overlap_share
+      type: numeric
+      description: 'Area rule: share of the ZIP''s ZCTA land area in the largest-overlap tract; blank if the ZIP is not a ZCTA.'
+      range:
+      - 0
+      - 1
+    - name: n_tracts_in_zcta
+      type: integer
+      description: Number of tracts the ZIP's ZCTA overlaps.
     metrics: |
       SELECT 'rows' AS metric, state AS dimension, count(*)::numeric AS value FROM {table} GROUP BY state
       UNION ALL SELECT 'rows', 'ALL', count(*) FROM {table}
       UNION ALL SELECT 'placed_pct', state, round(100.0 * avg((placement_precision <> 'none')::int), 2) FROM {table} GROUP BY state
       UNION ALL SELECT 'placed_pct', 'ALL', round(100.0 * avg((placement_precision <> 'none')::int), 2) FROM {table}
-
-  # ---------- NTEE categories, View 1, View 3 (Milestone 4) ----------
-
   ntee_category_map:
     description: How NTEE major-group letters are grouped into the nonprofit categories used in the views.
     grain: one row per NTEE major-group letter
@@ -146,7 +353,7 @@ tables:
     - name: ntee_letter
       type: text
       pattern: ^[A-Z]$
-      description: NTEE major-group letter (first letter of the NTEE code).
+      description: NTEE major-group letter. One row per letter.
     - name: category
       type: text
       nullable: false
@@ -163,7 +370,7 @@ tables:
       description: Map category the letter belongs to.
     - name: category_description
       type: text
-      description: What the category includes, with NTEE letters.
+      description: What the category includes.
     metrics: |
       SELECT 'rows' AS metric, 'ALL' AS dimension, count(*)::numeric AS value FROM {table}
   org_ntee:
@@ -184,14 +391,14 @@ tables:
     - name: ein
       type: text
       pattern: ^[0-9]{9}$
-      description: Organization EIN, 9 digits with leading zeros. Joins to org_placement.
+      description: 9-digit EIN with leading zeros; keep as text.
     - name: ntee_cd
       type: text
-      description: NTEE code from the IRS Business Master File (NTEE_CD). Null if the BMF has none.
+      description: NTEE code from the IRS Business Master File (bmf_clean.parquet, NTEE_CD); blank if none.
     - name: ntee_letter
       type: text
       pattern: ^[A-Z]$
-      description: First letter of ntee_cd (NTEE major group). Joins to ntee_category_map.
+      description: First letter of ntee_cd (NTEE major group); blank if no code.
     - name: category
       type: text
       nullable: false
@@ -206,13 +413,13 @@ tables:
       - Community & philanthropy
       - Other
       - Unknown (no NTEE code)
-      description: Nonprofit type from the NTEE major-group letter (see ntee_category_map); 'Unknown (no NTEE code)' if missing.
+      description: Nonprofit type from ntee_letter (see ntee_category_map.csv).
     - name: subsection
       type: text
-      description: IRS BMF SUBSECTION code (e.g. 03 = 501(c)(3)).
+      description: IRS BMF SUBSECTION code (e.g. 03 = 501(c)(3)); keep as text.
     - name: foundation_code
       type: text
-      description: IRS BMF FOUNDATION code (public charity vs. private foundation type).
+      description: IRS BMF FOUNDATION code; keep as text.
     - name: in_bmf
       type: boolean
       description: True if the EIN was found in the IRS Business Master File.
@@ -243,15 +450,15 @@ tables:
     - name: ein
       type: text
       pattern: ^[0-9]{9}$
-      description: Organization EIN. Joins to org_placement and org_ntee.
+      description: 9-digit EIN with leading zeros; keep as text.
     - name: town_geoid
       type: text
       pattern: ^[0-9]{10}$
-      description: '10-digit town GEOID (Census county subdivision: state + county + county subdivision).'
+      description: 10-digit GEOID of the city or town the organization is placed in; keep as text.
       nullable: false
     - name: town
       type: text
-      description: Town (Massachusetts city or town) name from the Census county subdivision file.
+      description: Name of that city or town.
     - name: town_method
       type: text
       nullable: false
@@ -260,7 +467,7 @@ tables:
       - nearest_town
       - zip_largest_overlap
       - tract_center
-      description: 'How the town was assigned: point_in_town = geocoded point inside the town boundary; nearest_town = point just outside any boundary (e.g. shoreline); zip_largest_overlap = ZIP fallback, town covering most of the ZIP; tract_center = ZIP with no ZCTA, center of the assigned tract.'
+      description: 'How the town was assigned: point_in_town = geocoded point inside the town boundary; nearest_town = point just outside any boundary (e.g. shoreline); zip_largest_overlap = ZIP fallback, town covering most of the ZIP area; tract_center = ZIP with no ZCTA, center of the assigned tract.'
     metrics: |
       SELECT 'rows' AS metric, 'ALL' AS dimension, count(*)::numeric AS value FROM {table}
       UNION ALL SELECT 'rows_by_town_method', town_method, count(*) FROM {table} GROUP BY town_method
@@ -286,33 +493,36 @@ tables:
     - name: final_tract_geoid
       type: text
       pattern: ^[0-9]{11}$
-      description: 11-digit census tract GEOID (state + county + tract). Joins to org_placement and ACS.
+      description: 11-digit census tract GEOID (state + county + tract). Primary key; keep as text.
       from: geoid
     - name: tract_name
       type: text
-      description: Census tract name, county and state (ACS NAME).
+      description: Census tract name (from ma_tract_kpi1.csv).
     - name: county_fips
       type: text
       pattern: ^[0-9]{5}$
-      description: 5-digit county FIPS.
+      description: 5-digit county FIPS code; keep as text.
     - name: population
       type: integer
-      description: ACS 2020-2024 5-year total population (B01003).
+      description: ACS 2020-2024 5-year total population; ma_tract_kpi1.csv (ACS B01003).
     - name: poverty_rate_pct
       type: numeric
       description: 'Percent of people below the poverty line (ACS B17001: below poverty / poverty universe x 100).'
+      range:
+      - 0
+      - 100
     - name: median_household_income
       type: numeric
-      description: ACS median household income, dollars (B19013).
+      description: ACS median household income in dollars (B19013); blank if suppressed.
     - name: median_age
       type: numeric
-      description: ACS median age (B01002).
+      description: ACS median age (B01002), from ma_tract_kpi1.csv.
     - name: low_population_flag
       type: boolean
       description: True if population is under 500; these areas are left out of the desert classification and gap score.
     - name: college_area_flag
       type: boolean
-      description: True if college/graduate students are at least 30% of people in poverty and population is 500+. Does not mean high poverty; read with poverty_rate_excl_students_pct.
+      description: True if college and graduate students are at least 30% of the people in poverty and population is 500+. Does not mean high poverty; read with poverty_rate_excl_students_pct.
     - name: college_students
       type: integer
       description: College undergraduate + graduate students, in and out of poverty (ACS B14006).
@@ -320,104 +530,196 @@ tables:
       from: student_share_of_poverty_%
       type: numeric
       description: College and graduate students as a percent of people below the poverty line (ACS B14006).
+      range:
+      - 0
+      - 100
     - name: poverty_rate_excl_students_pct
       type: numeric
       description: Poverty rate after removing college and graduate students from both the poverty count and the population (ACS B14006).
+      range:
+      - 0
+      - 100
     - name: college_student_share_pct
       from: college_student_share_%
       type: numeric
       description: College and graduate students as a percent of the population 3 years and over (ACS B14006).
+      range:
+      - 0
+      - 100
     - name: n_all_nonprofits
       type: integer
-      description: Number of all nonprofits placed in the area.
+      description: 'Number of organizations placed in the area: all placed organizations (including those with no NTEE code). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_all_nonprofits
       type: numeric
-      description: n_all_nonprofits per 1,000 residents.
+      description: n_all_nonprofits per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_people_serving_human_services_health
       type: integer
-      description: Number of people-serving nonprofits (human services + health) placed in the area.
+      description: 'Number of organizations placed in the area: people-serving preset (human services + health). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_people_serving_human_services_health
       type: numeric
-      description: n_people_serving_human_services_health per 1,000 residents.
+      description: n_people_serving_human_services_health per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_human_services
       type: integer
-      description: Number of human services nonprofits placed in the area.
+      description: 'Number of organizations placed in the area: human services (NTEE I, J, K, L, M, O, P). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_human_services
       type: numeric
-      description: n_human_services per 1,000 residents.
+      description: n_human_services per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_health
       type: integer
-      description: Number of health nonprofits placed in the area.
+      description: 'Number of organizations placed in the area: health (NTEE E, F, G, H). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_health
       type: numeric
-      description: n_health per 1,000 residents.
+      description: n_health per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_education
       type: integer
-      description: Number of education nonprofits placed in the area.
+      description: 'Number of organizations placed in the area: education (NTEE B). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_education
       type: numeric
-      description: n_education per 1,000 residents.
+      description: n_education per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_arts_culture
       type: integer
-      description: Number of arts & culture nonprofits placed in the area.
+      description: 'Number of organizations placed in the area: arts & culture (NTEE A). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_arts_culture
       type: numeric
-      description: n_arts_culture per 1,000 residents.
+      description: n_arts_culture per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_environment_animals
       type: integer
-      description: Number of environment & animals nonprofits placed in the area.
+      description: 'Number of organizations placed in the area: environment & animals (NTEE C, D). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_environment_animals
       type: numeric
-      description: n_environment_animals per 1,000 residents.
+      description: n_environment_animals per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_recreation_sports
       type: integer
-      description: Number of recreation & sports nonprofits placed in the area.
+      description: 'Number of organizations placed in the area: recreation & sports (NTEE N). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_recreation_sports
       type: numeric
-      description: n_recreation_sports per 1,000 residents.
+      description: n_recreation_sports per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_religion
       type: integer
-      description: Number of religion nonprofits placed in the area.
+      description: 'Number of organizations placed in the area: religion (NTEE X). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_religion
       type: numeric
-      description: n_religion per 1,000 residents.
+      description: n_religion per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_community_philanthropy
       type: integer
-      description: Number of community & philanthropy nonprofits placed in the area.
+      description: 'Number of organizations placed in the area: community & philanthropy (NTEE S, T, W). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_community_philanthropy
       type: numeric
-      description: n_community_philanthropy per 1,000 residents.
+      description: n_community_philanthropy per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_other
       type: integer
-      description: Number of nonprofits in other NTEE groups (Q, R, U, V, Y, Z) placed in the area.
+      description: 'Number of organizations placed in the area: other (NTEE Q, R, U, V, Y, Z). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_other
       type: numeric
-      description: n_other per 1,000 residents.
+      description: n_other per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_unknown_no_ntee_code
       type: integer
-      description: Number of nonprofits with no NTEE code placed in the area.
+      description: 'Number of organizations placed in the area: organizations with no NTEE code. Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_unknown_no_ntee_code
       type: numeric
-      description: n_unknown_no_ntee_code per 1,000 residents.
+      description: n_unknown_no_ntee_code per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: group_all_nonprofits
       type: text
-      allowed: &id001
+      allowed:
       - Possible nonprofit desert
       - Possible over-concentration
       - High need, many nonprofits
       - Other
       - Low population (excluded)
-      description: 'Desert classification for all nonprofits: top quarter of poverty rate AND bottom quarter of per1k_all_nonprofits = Possible nonprofit desert; bottom poverty quarter AND top density quarter = Possible over-concentration; top quarter on both = High need, many nonprofits.'
+      description: 'Desert classification for all placed organizations (including those with no NTEE code): quarters of poverty_rate_pct and per1k_all_nonprofits among areas with 500+ residents. Desert = poverty in top quarter and density in bottom quarter; over-concentration = the reverse; high need, many nonprofits = both in top quarter.'
     - name: gap_all_nonprofits
       type: numeric
-      description: 'Gap score for all nonprofits: percentile rank of poverty rate minus percentile rank of per1k_all_nonprofits (each 0-100), so -100 to 100. Positive = more need than nonprofits; negative = more nonprofits than need. Null for areas under 500 residents.'
+      description: 'Gap score for all placed organizations (including those with no NTEE code): percentile rank of poverty_rate_pct minus percentile rank of per1k_all_nonprofits (each 0-100). Positive = more need than nonprofits (toward a desert); negative = more nonprofits than need. Blank for areas under 500 residents.'
+      range:
+      - -100
+      - 100
     - name: group_people_serving_human_services_health
       type: text
-      allowed: *id001
-      description: 'Desert classification for people-serving nonprofits (human services + health): top quarter of poverty rate AND bottom quarter of per1k_people_serving_human_services_health = Possible nonprofit desert; bottom poverty quarter AND top density quarter = Possible over-concentration; top quarter on both = High need, many nonprofits.'
+      allowed:
+      - Possible nonprofit desert
+      - Possible over-concentration
+      - High need, many nonprofits
+      - Other
+      - Low population (excluded)
+      description: 'Desert classification for people-serving preset (human services + health): quarters of poverty_rate_pct and per1k_people_serving_human_services_health among areas with 500+ residents. Desert = poverty in top quarter and density in bottom quarter; over-concentration = the reverse; high need, many nonprofits = both in top quarter.'
     - name: gap_people_serving_human_services_health
       type: numeric
-      description: 'Gap score for people-serving nonprofits (human services + health): percentile rank of poverty rate minus percentile rank of per1k_people_serving_human_services_health (each 0-100), so -100 to 100. Positive = more need than nonprofits; negative = more nonprofits than need. Null for areas under 500 residents.'
+      description: 'Gap score for people-serving preset (human services + health): percentile rank of poverty_rate_pct minus percentile rank of per1k_people_serving_human_services_health (each 0-100). Positive = more need than nonprofits (toward a desert); negative = more nonprofits than need. Blank for areas under 500 residents.'
+      range:
+      - -100
+      - 100
     metrics: |
       SELECT 'rows' AS metric, 'ALL' AS dimension, count(*)::numeric AS value FROM {table}
       UNION ALL SELECT 'orgs_counted', 'ALL', sum(n_all_nonprofits) FROM {table}
@@ -435,29 +737,32 @@ tables:
     owner: Workstream 4 - View 1 density (Yeongchan Jang)
     scope: MA only (final map and Demo Day scope); organizations from org_placement; 351 cities and towns
     columns:
-    - &id002
+    - &id001
       name: town_geoid
       type: text
       pattern: ^[0-9]{10}$
-      description: '10-digit town GEOID (Census county subdivision: state + county + county subdivision).'
+      description: 10-digit county subdivision (city/town) GEOID. Primary key; keep as text.
     - name: town
       type: text
-      description: Town (Massachusetts city or town) name.
+      description: City or town name from the Census county subdivision boundary file.
     - name: population
       type: integer
-      description: ACS 2020-2024 5-year total population (B01003, county subdivision).
+      description: ACS 2020-2024 5-year total population; ACS B01003 for the county subdivision.
     - name: poverty_rate_pct
       type: numeric
       description: 'Percent of people below the poverty line (ACS B17001: below poverty / poverty universe x 100).'
+      range:
+      - 0
+      - 100
     - name: median_household_income
       type: numeric
-      description: ACS median household income, dollars (B19013).
+      description: ACS median household income in dollars (B19013); blank if suppressed.
     - name: low_population_flag
       type: boolean
       description: True if population is under 500; these areas are left out of the desert classification and gap score.
     - name: college_area_flag
       type: boolean
-      description: True if college/graduate students are at least 30% of people in poverty and population is 500+. Does not mean high poverty; read with poverty_rate_excl_students_pct.
+      description: True if college and graduate students are at least 30% of the people in poverty and population is 500+. Does not mean high poverty; read with poverty_rate_excl_students_pct.
     - name: college_students
       type: integer
       description: College undergraduate + graduate students, in and out of poverty (ACS B14006).
@@ -465,155 +770,316 @@ tables:
       from: student_share_of_poverty_%
       type: numeric
       description: College and graduate students as a percent of people below the poverty line (ACS B14006).
+      range:
+      - 0
+      - 100
     - name: poverty_rate_excl_students_pct
       type: numeric
       description: Poverty rate after removing college and graduate students from both the poverty count and the population (ACS B14006).
+      range:
+      - 0
+      - 100
     - name: college_student_share_pct
       from: college_student_share_%
       type: numeric
       description: College and graduate students as a percent of the population 3 years and over (ACS B14006).
+      range:
+      - 0
+      - 100
     - name: n_all_nonprofits
       type: integer
-      description: Number of all nonprofits placed in the area.
+      description: 'Number of organizations placed in the area: all placed organizations (including those with no NTEE code). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_all_nonprofits
       type: numeric
-      description: n_all_nonprofits per 1,000 residents.
+      description: n_all_nonprofits per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_people_serving_human_services_health
       type: integer
-      description: Number of people-serving nonprofits (human services + health) placed in the area.
+      description: 'Number of organizations placed in the area: people-serving preset (human services + health). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_people_serving_human_services_health
       type: numeric
-      description: n_people_serving_human_services_health per 1,000 residents.
+      description: n_people_serving_human_services_health per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_human_services
       type: integer
-      description: Number of human services nonprofits placed in the area.
+      description: 'Number of organizations placed in the area: human services (NTEE I, J, K, L, M, O, P). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_human_services
       type: numeric
-      description: n_human_services per 1,000 residents.
+      description: n_human_services per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_health
       type: integer
-      description: Number of health nonprofits placed in the area.
+      description: 'Number of organizations placed in the area: health (NTEE E, F, G, H). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_health
       type: numeric
-      description: n_health per 1,000 residents.
+      description: n_health per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_education
       type: integer
-      description: Number of education nonprofits placed in the area.
+      description: 'Number of organizations placed in the area: education (NTEE B). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_education
       type: numeric
-      description: n_education per 1,000 residents.
+      description: n_education per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_arts_culture
       type: integer
-      description: Number of arts & culture nonprofits placed in the area.
+      description: 'Number of organizations placed in the area: arts & culture (NTEE A). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_arts_culture
       type: numeric
-      description: n_arts_culture per 1,000 residents.
+      description: n_arts_culture per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_environment_animals
       type: integer
-      description: Number of environment & animals nonprofits placed in the area.
+      description: 'Number of organizations placed in the area: environment & animals (NTEE C, D). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_environment_animals
       type: numeric
-      description: n_environment_animals per 1,000 residents.
+      description: n_environment_animals per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_recreation_sports
       type: integer
-      description: Number of recreation & sports nonprofits placed in the area.
+      description: 'Number of organizations placed in the area: recreation & sports (NTEE N). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_recreation_sports
       type: numeric
-      description: n_recreation_sports per 1,000 residents.
+      description: n_recreation_sports per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_religion
       type: integer
-      description: Number of religion nonprofits placed in the area.
+      description: 'Number of organizations placed in the area: religion (NTEE X). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_religion
       type: numeric
-      description: n_religion per 1,000 residents.
+      description: n_religion per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_community_philanthropy
       type: integer
-      description: Number of community & philanthropy nonprofits placed in the area.
+      description: 'Number of organizations placed in the area: community & philanthropy (NTEE S, T, W). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_community_philanthropy
       type: numeric
-      description: n_community_philanthropy per 1,000 residents.
+      description: n_community_philanthropy per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_other
       type: integer
-      description: Number of nonprofits in other NTEE groups (Q, R, U, V, Y, Z) placed in the area.
+      description: 'Number of organizations placed in the area: other (NTEE Q, R, U, V, Y, Z). Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_other
       type: numeric
-      description: n_other per 1,000 residents.
+      description: n_other per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: n_unknown_no_ntee_code
       type: integer
-      description: Number of nonprofits with no NTEE code placed in the area.
+      description: 'Number of organizations placed in the area: organizations with no NTEE code. Counts use ne_placement_org.csv (Massachusetts rows).'
+      range:
+      - 0
+      - null
     - name: per1k_unknown_no_ntee_code
       type: numeric
-      description: n_unknown_no_ntee_code per 1,000 residents.
+      description: n_unknown_no_ntee_code per 1,000 residents; blank if population is 0.
+      range:
+      - 0
+      - null
     - name: group_all_nonprofits
       type: text
-      allowed: *id001
-      description: 'Desert classification for all nonprofits: top quarter of poverty rate AND bottom quarter of per1k_all_nonprofits = Possible nonprofit desert; bottom poverty quarter AND top density quarter = Possible over-concentration; top quarter on both = High need, many nonprofits.'
+      allowed:
+      - Possible nonprofit desert
+      - Possible over-concentration
+      - High need, many nonprofits
+      - Other
+      - Low population (excluded)
+      description: 'Desert classification for all placed organizations (including those with no NTEE code): quarters of poverty_rate_pct and per1k_all_nonprofits among areas with 500+ residents. Desert = poverty in top quarter and density in bottom quarter; over-concentration = the reverse; high need, many nonprofits = both in top quarter.'
     - name: gap_all_nonprofits
       type: numeric
-      description: 'Gap score for all nonprofits: percentile rank of poverty rate minus percentile rank of per1k_all_nonprofits (each 0-100), so -100 to 100. Positive = more need than nonprofits; negative = more nonprofits than need. Null for areas under 500 residents.'
+      description: 'Gap score for all placed organizations (including those with no NTEE code): percentile rank of poverty_rate_pct minus percentile rank of per1k_all_nonprofits (each 0-100). Positive = more need than nonprofits (toward a desert); negative = more nonprofits than need. Blank for areas under 500 residents.'
+      range:
+      - -100
+      - 100
     - name: group_people_serving_human_services_health
       type: text
-      allowed: *id001
-      description: 'Desert classification for people-serving nonprofits (human services + health): top quarter of poverty rate AND bottom quarter of per1k_people_serving_human_services_health = Possible nonprofit desert; bottom poverty quarter AND top density quarter = Possible over-concentration; top quarter on both = High need, many nonprofits.'
+      allowed:
+      - Possible nonprofit desert
+      - Possible over-concentration
+      - High need, many nonprofits
+      - Other
+      - Low population (excluded)
+      description: 'Desert classification for people-serving preset (human services + health): quarters of poverty_rate_pct and per1k_people_serving_human_services_health among areas with 500+ residents. Desert = poverty in top quarter and density in bottom quarter; over-concentration = the reverse; high need, many nonprofits = both in top quarter.'
     - name: gap_people_serving_human_services_health
       type: numeric
-      description: 'Gap score for people-serving nonprofits (human services + health): percentile rank of poverty rate minus percentile rank of per1k_people_serving_human_services_health (each 0-100), so -100 to 100. Positive = more need than nonprofits; negative = more nonprofits than need. Null for areas under 500 residents.'
+      description: 'Gap score for people-serving preset (human services + health): percentile rank of poverty_rate_pct minus percentile rank of per1k_people_serving_human_services_health (each 0-100). Positive = more need than nonprofits (toward a desert); negative = more nonprofits than need. Blank for areas under 500 residents.'
+      range:
+      - -100
+      - 100
     - name: group_human_services
       type: text
-      allowed: *id001
-      description: 'Desert classification for human services nonprofits: top quarter of poverty rate AND bottom quarter of per1k_human_services = Possible nonprofit desert; bottom poverty quarter AND top density quarter = Possible over-concentration; top quarter on both = High need, many nonprofits.'
+      allowed:
+      - Possible nonprofit desert
+      - Possible over-concentration
+      - High need, many nonprofits
+      - Other
+      - Low population (excluded)
+      description: 'Desert classification for human services (NTEE I, J, K, L, M, O, P): quarters of poverty_rate_pct and per1k_human_services among areas with 500+ residents. Desert = poverty in top quarter and density in bottom quarter; over-concentration = the reverse; high need, many nonprofits = both in top quarter.'
     - name: gap_human_services
       type: numeric
-      description: 'Gap score for human services nonprofits: percentile rank of poverty rate minus percentile rank of per1k_human_services (each 0-100), so -100 to 100. Positive = more need than nonprofits; negative = more nonprofits than need. Null for areas under 500 residents.'
+      description: 'Gap score for human services (NTEE I, J, K, L, M, O, P): percentile rank of poverty_rate_pct minus percentile rank of per1k_human_services (each 0-100). Positive = more need than nonprofits (toward a desert); negative = more nonprofits than need. Blank for areas under 500 residents.'
+      range:
+      - -100
+      - 100
     - name: group_health
       type: text
-      allowed: *id001
-      description: 'Desert classification for health nonprofits: top quarter of poverty rate AND bottom quarter of per1k_health = Possible nonprofit desert; bottom poverty quarter AND top density quarter = Possible over-concentration; top quarter on both = High need, many nonprofits.'
+      allowed:
+      - Possible nonprofit desert
+      - Possible over-concentration
+      - High need, many nonprofits
+      - Other
+      - Low population (excluded)
+      description: 'Desert classification for health (NTEE E, F, G, H): quarters of poverty_rate_pct and per1k_health among areas with 500+ residents. Desert = poverty in top quarter and density in bottom quarter; over-concentration = the reverse; high need, many nonprofits = both in top quarter.'
     - name: gap_health
       type: numeric
-      description: 'Gap score for health nonprofits: percentile rank of poverty rate minus percentile rank of per1k_health (each 0-100), so -100 to 100. Positive = more need than nonprofits; negative = more nonprofits than need. Null for areas under 500 residents.'
+      description: 'Gap score for health (NTEE E, F, G, H): percentile rank of poverty_rate_pct minus percentile rank of per1k_health (each 0-100). Positive = more need than nonprofits (toward a desert); negative = more nonprofits than need. Blank for areas under 500 residents.'
+      range:
+      - -100
+      - 100
     - name: group_education
       type: text
-      allowed: *id001
-      description: 'Desert classification for education nonprofits: top quarter of poverty rate AND bottom quarter of per1k_education = Possible nonprofit desert; bottom poverty quarter AND top density quarter = Possible over-concentration; top quarter on both = High need, many nonprofits.'
+      allowed:
+      - Possible nonprofit desert
+      - Possible over-concentration
+      - High need, many nonprofits
+      - Other
+      - Low population (excluded)
+      description: 'Desert classification for education (NTEE B): quarters of poverty_rate_pct and per1k_education among areas with 500+ residents. Desert = poverty in top quarter and density in bottom quarter; over-concentration = the reverse; high need, many nonprofits = both in top quarter.'
     - name: gap_education
       type: numeric
-      description: 'Gap score for education nonprofits: percentile rank of poverty rate minus percentile rank of per1k_education (each 0-100), so -100 to 100. Positive = more need than nonprofits; negative = more nonprofits than need. Null for areas under 500 residents.'
+      description: 'Gap score for education (NTEE B): percentile rank of poverty_rate_pct minus percentile rank of per1k_education (each 0-100). Positive = more need than nonprofits (toward a desert); negative = more nonprofits than need. Blank for areas under 500 residents.'
+      range:
+      - -100
+      - 100
     - name: group_arts_culture
       type: text
-      allowed: *id001
-      description: 'Desert classification for arts & culture nonprofits: top quarter of poverty rate AND bottom quarter of per1k_arts_culture = Possible nonprofit desert; bottom poverty quarter AND top density quarter = Possible over-concentration; top quarter on both = High need, many nonprofits.'
+      allowed:
+      - Possible nonprofit desert
+      - Possible over-concentration
+      - High need, many nonprofits
+      - Other
+      - Low population (excluded)
+      description: 'Desert classification for arts & culture (NTEE A): quarters of poverty_rate_pct and per1k_arts_culture among areas with 500+ residents. Desert = poverty in top quarter and density in bottom quarter; over-concentration = the reverse; high need, many nonprofits = both in top quarter.'
     - name: gap_arts_culture
       type: numeric
-      description: 'Gap score for arts & culture nonprofits: percentile rank of poverty rate minus percentile rank of per1k_arts_culture (each 0-100), so -100 to 100. Positive = more need than nonprofits; negative = more nonprofits than need. Null for areas under 500 residents.'
+      description: 'Gap score for arts & culture (NTEE A): percentile rank of poverty_rate_pct minus percentile rank of per1k_arts_culture (each 0-100). Positive = more need than nonprofits (toward a desert); negative = more nonprofits than need. Blank for areas under 500 residents.'
+      range:
+      - -100
+      - 100
     - name: group_environment_animals
       type: text
-      allowed: *id001
-      description: 'Desert classification for environment & animals nonprofits: top quarter of poverty rate AND bottom quarter of per1k_environment_animals = Possible nonprofit desert; bottom poverty quarter AND top density quarter = Possible over-concentration; top quarter on both = High need, many nonprofits.'
+      allowed:
+      - Possible nonprofit desert
+      - Possible over-concentration
+      - High need, many nonprofits
+      - Other
+      - Low population (excluded)
+      description: 'Desert classification for environment & animals (NTEE C, D): quarters of poverty_rate_pct and per1k_environment_animals among areas with 500+ residents. Desert = poverty in top quarter and density in bottom quarter; over-concentration = the reverse; high need, many nonprofits = both in top quarter.'
     - name: gap_environment_animals
       type: numeric
-      description: 'Gap score for environment & animals nonprofits: percentile rank of poverty rate minus percentile rank of per1k_environment_animals (each 0-100), so -100 to 100. Positive = more need than nonprofits; negative = more nonprofits than need. Null for areas under 500 residents.'
+      description: 'Gap score for environment & animals (NTEE C, D): percentile rank of poverty_rate_pct minus percentile rank of per1k_environment_animals (each 0-100). Positive = more need than nonprofits (toward a desert); negative = more nonprofits than need. Blank for areas under 500 residents.'
+      range:
+      - -100
+      - 100
     - name: group_recreation_sports
       type: text
-      allowed: *id001
-      description: 'Desert classification for recreation & sports nonprofits: top quarter of poverty rate AND bottom quarter of per1k_recreation_sports = Possible nonprofit desert; bottom poverty quarter AND top density quarter = Possible over-concentration; top quarter on both = High need, many nonprofits.'
+      allowed:
+      - Possible nonprofit desert
+      - Possible over-concentration
+      - High need, many nonprofits
+      - Other
+      - Low population (excluded)
+      description: 'Desert classification for recreation & sports (NTEE N): quarters of poverty_rate_pct and per1k_recreation_sports among areas with 500+ residents. Desert = poverty in top quarter and density in bottom quarter; over-concentration = the reverse; high need, many nonprofits = both in top quarter.'
     - name: gap_recreation_sports
       type: numeric
-      description: 'Gap score for recreation & sports nonprofits: percentile rank of poverty rate minus percentile rank of per1k_recreation_sports (each 0-100), so -100 to 100. Positive = more need than nonprofits; negative = more nonprofits than need. Null for areas under 500 residents.'
+      description: 'Gap score for recreation & sports (NTEE N): percentile rank of poverty_rate_pct minus percentile rank of per1k_recreation_sports (each 0-100). Positive = more need than nonprofits (toward a desert); negative = more nonprofits than need. Blank for areas under 500 residents.'
+      range:
+      - -100
+      - 100
     - name: group_religion
       type: text
-      allowed: *id001
-      description: 'Desert classification for religion nonprofits: top quarter of poverty rate AND bottom quarter of per1k_religion = Possible nonprofit desert; bottom poverty quarter AND top density quarter = Possible over-concentration; top quarter on both = High need, many nonprofits.'
+      allowed:
+      - Possible nonprofit desert
+      - Possible over-concentration
+      - High need, many nonprofits
+      - Other
+      - Low population (excluded)
+      description: 'Desert classification for religion (NTEE X): quarters of poverty_rate_pct and per1k_religion among areas with 500+ residents. Desert = poverty in top quarter and density in bottom quarter; over-concentration = the reverse; high need, many nonprofits = both in top quarter.'
     - name: gap_religion
       type: numeric
-      description: 'Gap score for religion nonprofits: percentile rank of poverty rate minus percentile rank of per1k_religion (each 0-100), so -100 to 100. Positive = more need than nonprofits; negative = more nonprofits than need. Null for areas under 500 residents.'
+      description: 'Gap score for religion (NTEE X): percentile rank of poverty_rate_pct minus percentile rank of per1k_religion (each 0-100). Positive = more need than nonprofits (toward a desert); negative = more nonprofits than need. Blank for areas under 500 residents.'
+      range:
+      - -100
+      - 100
     - name: group_community_philanthropy
       type: text
-      allowed: *id001
-      description: 'Desert classification for community & philanthropy nonprofits: top quarter of poverty rate AND bottom quarter of per1k_community_philanthropy = Possible nonprofit desert; bottom poverty quarter AND top density quarter = Possible over-concentration; top quarter on both = High need, many nonprofits.'
+      allowed:
+      - Possible nonprofit desert
+      - Possible over-concentration
+      - High need, many nonprofits
+      - Other
+      - Low population (excluded)
+      description: 'Desert classification for community & philanthropy (NTEE S, T, W): quarters of poverty_rate_pct and per1k_community_philanthropy among areas with 500+ residents. Desert = poverty in top quarter and density in bottom quarter; over-concentration = the reverse; high need, many nonprofits = both in top quarter.'
     - name: gap_community_philanthropy
       type: numeric
-      description: 'Gap score for community & philanthropy nonprofits: percentile rank of poverty rate minus percentile rank of per1k_community_philanthropy (each 0-100), so -100 to 100. Positive = more need than nonprofits; negative = more nonprofits than need. Null for areas under 500 residents.'
+      description: 'Gap score for community & philanthropy (NTEE S, T, W): percentile rank of poverty_rate_pct minus percentile rank of per1k_community_philanthropy (each 0-100). Positive = more need than nonprofits (toward a desert); negative = more nonprofits than need. Blank for areas under 500 residents.'
+      range:
+      - -100
+      - 100
     metrics: |
       SELECT 'rows' AS metric, 'ALL' AS dimension, count(*)::numeric AS value FROM {table}
       UNION ALL SELECT 'orgs_counted', 'ALL', sum(n_all_nonprofits) FROM {table}
@@ -758,94 +1224,124 @@ tables:
     - name: final_tract_geoid
       type: text
       pattern: ^[0-9]{11}$
-      description: 11-digit census tract GEOID (state + county + tract). Joins to org_placement and ACS.
+      description: 11-digit census tract GEOID. Primary key; keep as text.
     - name: tract_name
       type: text
-      description: Census tract name, county and state.
+      description: Census tract name (from View 1 tracts_by_type).
     - name: population
       type: integer
-      description: ACS 2020-2024 5-year total population (B01003).
+      description: ACS 2020-2024 total population (from View 1).
     - name: poverty_rate_pct
       type: numeric
-      description: 'Percent of people below the poverty line (ACS B17001: below poverty / poverty universe x 100).'
+      description: ACS poverty rate (from View 1); need measure for need_group.
+      range:
+      - 0
+      - 100
     - name: median_household_income
       type: numeric
-      description: ACS median household income, dollars (B19013).
+      description: ACS median household income in dollars (from View 1); blank if suppressed.
     - name: college_area_flag
       type: boolean
-      description: Same as View 1 (see view1_tracts).
+      description: College or graduate students are 30%+ of people in poverty (from View 1). Flagged, not excluded.
     - name: need_group
       type: text
       nullable: false
-      allowed: &id003
+      allowed:
       - High need
       - Middle
       - Low need
       - Low population (excluded)
-      description: 'Poverty-rate group for areas with 500+ residents: High need = top quarter of poverty rate (tracts 14.2%+), Low need = bottom quarter (tracts 4.3% or less), Middle = the rest. Same cut-off as View 1.'
+      description: 'Poverty quarters among areas with 500+ residents (same cut-off as View 1): High need = top quarter, Low need = bottom quarter.'
     - name: n_all_nonprofits
       type: integer
-      description: All nonprofits placed in the area (same count as View 1).
+      description: Organizations placed in the area (ne_placement_org via View 1), including those with no NTEE code.
     - name: n_known
       type: integer
-      description: Nonprofits with an NTEE code (denominator for the share_* columns).
+      description: Organizations with an NTEE code (sum of the nine categories).
     - name: n_human_services
       type: integer
-      description: Number of human services nonprofits in the area.
+      description: Organizations in the NTEE category Human services (ntee_groups.py, same as View 1).
     - name: n_health
       type: integer
-      description: Number of health nonprofits in the area.
+      description: Organizations in the NTEE category Health (ntee_groups.py, same as View 1).
     - name: n_education
       type: integer
-      description: Number of education nonprofits in the area.
+      description: Organizations in the NTEE category Education (ntee_groups.py, same as View 1).
     - name: n_arts_culture
       type: integer
-      description: Number of arts & culture nonprofits in the area.
+      description: Organizations in the NTEE category Arts & culture (ntee_groups.py, same as View 1).
     - name: n_environment_animals
       type: integer
-      description: Number of environment & animals nonprofits in the area.
+      description: Organizations in the NTEE category Environment & animals (ntee_groups.py, same as View 1).
     - name: n_recreation_sports
       type: integer
-      description: Number of recreation & sports nonprofits in the area.
+      description: Organizations in the NTEE category Recreation & sports (ntee_groups.py, same as View 1).
     - name: n_religion
       type: integer
-      description: Number of religion nonprofits in the area.
+      description: Organizations in the NTEE category Religion (ntee_groups.py, same as View 1).
     - name: n_community_philanthropy
       type: integer
-      description: Number of community & philanthropy nonprofits in the area.
+      description: Organizations in the NTEE category Community & philanthropy (ntee_groups.py, same as View 1).
     - name: n_other
       type: integer
-      description: Number of nonprofits in other NTEE groups (Q, R, U, V, Y, Z) in the area.
+      description: Organizations in the NTEE category Other (ntee_groups.py, same as View 1).
     - name: n_unknown_no_ntee_code
       type: integer
-      description: Number of nonprofits with no NTEE code in the area.
+      description: Organizations with no NTEE code.
     - name: share_human_services
       type: numeric
-      description: Human services nonprofits as a percent of n_known (nonprofit mix).
+      description: n_human_services / n_known x 100; blank if n_known = 0.
+      range:
+      - 0
+      - 100
     - name: share_health
       type: numeric
-      description: Health nonprofits as a percent of n_known (nonprofit mix).
+      description: n_health / n_known x 100; blank if n_known = 0.
+      range:
+      - 0
+      - 100
     - name: share_education
       type: numeric
-      description: Education nonprofits as a percent of n_known (nonprofit mix).
+      description: n_education / n_known x 100; blank if n_known = 0.
+      range:
+      - 0
+      - 100
     - name: share_arts_culture
       type: numeric
-      description: Arts & culture nonprofits as a percent of n_known (nonprofit mix).
+      description: n_arts_culture / n_known x 100; blank if n_known = 0.
+      range:
+      - 0
+      - 100
     - name: share_environment_animals
       type: numeric
-      description: Environment & animals nonprofits as a percent of n_known (nonprofit mix).
+      description: n_environment_animals / n_known x 100; blank if n_known = 0.
+      range:
+      - 0
+      - 100
     - name: share_recreation_sports
       type: numeric
-      description: Recreation & sports nonprofits as a percent of n_known (nonprofit mix).
+      description: n_recreation_sports / n_known x 100; blank if n_known = 0.
+      range:
+      - 0
+      - 100
     - name: share_religion
       type: numeric
-      description: Religion nonprofits as a percent of n_known (nonprofit mix).
+      description: n_religion / n_known x 100; blank if n_known = 0.
+      range:
+      - 0
+      - 100
     - name: share_community_philanthropy
       type: numeric
-      description: Community & philanthropy nonprofits as a percent of n_known (nonprofit mix).
+      description: n_community_philanthropy / n_known x 100; blank if n_known = 0.
+      range:
+      - 0
+      - 100
     - name: share_other
       type: numeric
-      description: Nonprofits in other ntee groups (q, r, u, v, y, z) as a percent of n_known (nonprofit mix).
+      description: n_other / n_known x 100; blank if n_known = 0.
+      range:
+      - 0
+      - 100
     metrics: |
       SELECT 'rows' AS metric, 'ALL' AS dimension, count(*)::numeric AS value FROM {table}
       UNION ALL SELECT 'areas_by_need_group', need_group, count(*) FROM {table} GROUP BY need_group
@@ -859,90 +1355,899 @@ tables:
     owner: Workstream 3 - View 3 nonprofit mix (Yunho Choi)
     scope: MA only (final map and Demo Day scope); organizations from org_placement
     columns:
-    - *id002
+    - *id001
     - name: town
       type: text
-      description: Town name.
+      description: City or town name (from View 1 towns_by_type).
     - name: population
       type: integer
-      description: ACS 2020-2024 5-year total population (B01003, county subdivision).
+      description: ACS 2020-2024 total population (from View 1).
     - name: poverty_rate_pct
       type: numeric
-      description: 'Percent of people below the poverty line (ACS B17001: below poverty / poverty universe x 100).'
+      description: ACS poverty rate (from View 1); need measure for need_group.
+      range:
+      - 0
+      - 100
     - name: median_household_income
       type: numeric
-      description: ACS median household income, dollars (B19013).
+      description: ACS median household income in dollars (from View 1); blank if suppressed.
     - name: college_area_flag
       type: boolean
-      description: Same as View 1 (see view1_tracts).
+      description: College or graduate students are 30%+ of people in poverty (from View 1). Flagged, not excluded.
     - name: need_group
       type: text
       nullable: false
-      allowed: *id003
-      description: 'Poverty-rate group for areas with 500+ residents: High need = top quarter of poverty rate (tracts 14.2%+), Low need = bottom quarter (tracts 4.3% or less), Middle = the rest. Same cut-off as View 1.'
+      allowed:
+      - High need
+      - Middle
+      - Low need
+      - Low population (excluded)
+      description: 'Poverty quarters among areas with 500+ residents (same cut-off as View 1): High need = top quarter, Low need = bottom quarter.'
     - name: n_all_nonprofits
       type: integer
-      description: All nonprofits placed in the area (same count as View 1).
+      description: Organizations placed in the area (ne_placement_org via View 1), including those with no NTEE code.
     - name: n_known
       type: integer
-      description: Nonprofits with an NTEE code (denominator for the share_* columns).
+      description: Organizations with an NTEE code (sum of the nine categories).
     - name: n_human_services
       type: integer
-      description: Number of human services nonprofits in the area.
+      description: Organizations in the NTEE category Human services (ntee_groups.py, same as View 1).
     - name: n_health
       type: integer
-      description: Number of health nonprofits in the area.
+      description: Organizations in the NTEE category Health (ntee_groups.py, same as View 1).
     - name: n_education
       type: integer
-      description: Number of education nonprofits in the area.
+      description: Organizations in the NTEE category Education (ntee_groups.py, same as View 1).
     - name: n_arts_culture
       type: integer
-      description: Number of arts & culture nonprofits in the area.
+      description: Organizations in the NTEE category Arts & culture (ntee_groups.py, same as View 1).
     - name: n_environment_animals
       type: integer
-      description: Number of environment & animals nonprofits in the area.
+      description: Organizations in the NTEE category Environment & animals (ntee_groups.py, same as View 1).
     - name: n_recreation_sports
       type: integer
-      description: Number of recreation & sports nonprofits in the area.
+      description: Organizations in the NTEE category Recreation & sports (ntee_groups.py, same as View 1).
     - name: n_religion
       type: integer
-      description: Number of religion nonprofits in the area.
+      description: Organizations in the NTEE category Religion (ntee_groups.py, same as View 1).
     - name: n_community_philanthropy
       type: integer
-      description: Number of community & philanthropy nonprofits in the area.
+      description: Organizations in the NTEE category Community & philanthropy (ntee_groups.py, same as View 1).
     - name: n_other
       type: integer
-      description: Number of nonprofits in other NTEE groups (Q, R, U, V, Y, Z) in the area.
+      description: Organizations in the NTEE category Other (ntee_groups.py, same as View 1).
     - name: n_unknown_no_ntee_code
       type: integer
-      description: Number of nonprofits with no NTEE code in the area.
+      description: Organizations with no NTEE code.
     - name: share_human_services
       type: numeric
-      description: Human services nonprofits as a percent of n_known (nonprofit mix).
+      description: n_human_services / n_known x 100; blank if n_known = 0.
+      range:
+      - 0
+      - 100
     - name: share_health
       type: numeric
-      description: Health nonprofits as a percent of n_known (nonprofit mix).
+      description: n_health / n_known x 100; blank if n_known = 0.
+      range:
+      - 0
+      - 100
     - name: share_education
       type: numeric
-      description: Education nonprofits as a percent of n_known (nonprofit mix).
+      description: n_education / n_known x 100; blank if n_known = 0.
+      range:
+      - 0
+      - 100
     - name: share_arts_culture
       type: numeric
-      description: Arts & culture nonprofits as a percent of n_known (nonprofit mix).
+      description: n_arts_culture / n_known x 100; blank if n_known = 0.
+      range:
+      - 0
+      - 100
     - name: share_environment_animals
       type: numeric
-      description: Environment & animals nonprofits as a percent of n_known (nonprofit mix).
+      description: n_environment_animals / n_known x 100; blank if n_known = 0.
+      range:
+      - 0
+      - 100
     - name: share_recreation_sports
       type: numeric
-      description: Recreation & sports nonprofits as a percent of n_known (nonprofit mix).
+      description: n_recreation_sports / n_known x 100; blank if n_known = 0.
+      range:
+      - 0
+      - 100
     - name: share_religion
       type: numeric
-      description: Religion nonprofits as a percent of n_known (nonprofit mix).
+      description: n_religion / n_known x 100; blank if n_known = 0.
+      range:
+      - 0
+      - 100
     - name: share_community_philanthropy
       type: numeric
-      description: Community & philanthropy nonprofits as a percent of n_known (nonprofit mix).
+      description: n_community_philanthropy / n_known x 100; blank if n_known = 0.
+      range:
+      - 0
+      - 100
     - name: share_other
       type: numeric
-      description: Nonprofits in other ntee groups (q, r, u, v, y, z) as a percent of n_known (nonprofit mix).
+      description: n_other / n_known x 100; blank if n_known = 0.
+      range:
+      - 0
+      - 100
     metrics: |
       SELECT 'rows' AS metric, 'ALL' AS dimension, count(*)::numeric AS value FROM {table}
       UNION ALL SELECT 'areas_by_need_group', need_group, count(*) FROM {table} GROUP BY need_group
+  grants:
+    description: Every 990-PF grant made by a New England foundation, or made to a New England recipient, with the recipient EIN found by matching (exact Task 3 match, else fuzzy F1/F2/F3).
+    grain: one row per grant line (foundation EIN + tax year + line number)
+    key:
+    - filer_ein
+    - tax_year
+    - line_number
+    source: data/outputs/ne_matching/ne_grant_matches.csv
+    load_mode:
+      replace_by:
+      - tax_year
+    owner: Workstream 2 - matching & View 2 (Menahil Bakhat)
+    scope: grants from CT/MA/ME/NH/RI/VT foundations, plus grants to recipients in those states; tax years 2024-2025
+    notes: Match rates are computed from this table on every load (eligible = match_tier is not SET_ASIDE). 104 grant rows have negative amounts as filed; they are kept and counted in run_metrics (negative_amount_rows).
+    columns:
+    - name: filer_ein
+      type: text
+      description: EIN of the foundation that made the grant (990-PF filer). Keep as text.
+      pattern: ^[0-9]{9}$
+    - name: tax_year
+      type: smallint
+      description: Tax year of the 990-PF filing.
+      from: taxyear
+    - name: line_number
+      type: text
+      description: Grant line in the filing. filer_ein + tax_year + line_number is the primary key.
+    - name: filer_state
+      type: text
+      description: Foundation's state from the 990-PF header.
+      pattern: ^[A-Z]{2}$
+    - name: recipient_state
+      type: text
+      description: Recipient state on the grant; if missing, the matched organization's state.
+      pattern: ^[A-Z]{2}$
+    - name: recipient_ein
+      type: text
+      description: Final recipient EIN (Task 3, else fuzzy); blank if unmatched. Keep as text.
+      pattern: ^[0-9]{9}$
+    - name: match_method
+      type: text
+      description: 'How the EIN was found: Task 3 method, or fuzzy_f1 / fuzzy_f2 / fuzzy_f3.'
+    - name: match_tier
+      type: text
+      description: Grouped result used for match rates.
+      nullable: false
+      allowed:
+      - T3_VERIFIED
+      - T3_NAME
+      - T3_FLAGGED
+      - MATCHED_F1
+      - MATCHED_F2
+      - MATCHED_F3
+      - AMBIGUOUS
+      - BELOW_THRESHOLD
+      - NO_CANDIDATE
+      - NOT_FUZZY_GOVERNMENT
+      - NOT_FUZZY_ELIGIBLE
+      - GOV_NAME_REVIEW
+      - SET_ASIDE
+    - name: is_matched
+      type: boolean
+      description: True if recipient_ein is filled.
+      nullable: false
+    - name: recipient_class
+      type: text
+      description: Task 3 recipient class.
+      allowed:
+      - organization
+      - government
+      - individual
+      - foreign
+      - unspecified
+      - unidentifiable
+    - name: amount
+      type: numeric
+      description: Grant amount paid, in dollars (as filed; a few are negative).
+    metrics: |
+      WITH g AS (SELECT * FROM {table}),
+           e AS (SELECT * FROM g WHERE match_tier <> 'SET_ASIDE' AND filer_state IN ('CT', 'MA', 'ME', 'NH', 'RI', 'VT'))
+      SELECT 'rows' AS metric, 'ALL' AS dimension, count(*)::numeric AS value FROM g
+      UNION ALL SELECT 'negative_amount_rows', 'ALL', count(*) FROM g WHERE amount < 0
+      UNION ALL SELECT 'eligible_rows', 'filer:' || filer_state, count(*) FROM e GROUP BY filer_state
+      UNION ALL SELECT 'eligible_rows', 'filer:NE', count(*) FROM e
+      UNION ALL SELECT 'match_rate_rows_pct', 'filer:' || filer_state, round(100.0 * avg(is_matched::int), 1) FROM e GROUP BY filer_state
+      UNION ALL SELECT 'match_rate_rows_pct', 'filer:NE', round(100.0 * avg(is_matched::int), 1) FROM e
+      UNION ALL SELECT 'match_rate_strict_pct', 'filer:' || filer_state, round(100.0 * avg((is_matched AND match_tier <> 'T3_FLAGGED')::int), 1) FROM e GROUP BY filer_state
+      UNION ALL SELECT 'match_rate_strict_pct', 'filer:NE', round(100.0 * avg((is_matched AND match_tier <> 'T3_FLAGGED')::int), 1) FROM e
+      UNION ALL SELECT 'match_rate_dollars_pct', 'filer:' || filer_state, round(100.0 * sum(amount) FILTER (WHERE is_matched) / nullif(sum(amount), 0), 1) FROM e GROUP BY filer_state
+      UNION ALL SELECT 'match_rate_dollars_pct', 'filer:NE', round(100.0 * sum(amount) FILTER (WHERE is_matched) / nullif(sum(amount), 0), 1) FROM e
+      UNION ALL SELECT 'rows_by_match_tier', match_tier, count(*) FROM g GROUP BY match_tier
+      UNION ALL SELECT 'match_rate_diff_vs_published_pts', c.dimension, c.value - p.value
+        FROM (SELECT 'filer:' || filer_state AS dimension, round(100.0 * avg(is_matched::int), 1) AS value FROM e GROUP BY filer_state
+              UNION ALL SELECT 'filer:NE', round(100.0 * avg(is_matched::int), 1) FROM e) c
+        JOIN {schema}.run_metrics p ON p.run_id = {run_id} AND p.step = 'match' AND p.metric = 'published_match_rate_rows_pct'
+         AND p.dimension = c.dimension
+  grant_passthrough:
+    description: 'Pass-through label for each grant: whether the recipient passes the money on to other grantees (donor-advised fund sponsor, community foundation, federated giving, public or private foundation) or is a direct recipient. Used by the View 2 pass-through toggle.'
+    grain: one row per grant line (same key as grants)
+    key:
+    - filer_ein
+    - tax_year
+    - line_number
+    source: data/outputs/ne_matching/ne_grant_passthrough_labels.csv
+    load_mode:
+      replace_by:
+      - tax_year
+    owner: Workstream 2 - matching & View 2 (Menahil Bakhat)
+    scope: same grants as the grants table
+    ignore_columns:
+    - recipient_ein
+    columns:
+    - name: filer_ein
+      type: text
+      description: EIN of the foundation that made the grant. Joins to grants.
+      pattern: ^[0-9]{9}$
+    - name: tax_year
+      type: smallint
+      description: Tax year of the 990-PF filing. Joins to grants.
+      from: taxyear
+    - name: line_number
+      type: text
+      description: Grant line in the filing. Joins to grants.
+    - name: recipient_ntee
+      type: text
+      description: Recipient's NTEE code from the IRS Business Master File; blank if not in the BMF.
+    - name: passthrough_type
+      type: text
+      description: Whether the money passes through to other grantees (DAF sponsor, community foundation, federated giving such as United Way, public or private foundation) or goes to a direct recipient.
+      nullable: false
+      allowed:
+      - direct
+      - daf_sponsor
+      - community_foundation
+      - federated_giving
+      - public_foundation
+      - private_foundation
+      - unmatched
+    - name: is_passthrough
+      type: boolean
+      description: True for every passthrough_type except direct and unmatched.
+      nullable: false
+    metrics: |
+      SELECT 'rows' AS metric, 'ALL' AS dimension, count(*)::numeric AS value FROM {table}
+      UNION ALL SELECT 'rows_by_type', passthrough_type, count(*) FROM {table} GROUP BY passthrough_type
+      UNION ALL SELECT 'passthrough_dollars_pct', 'ALL', round(100.0 * sum(g.amount) FILTER (WHERE p.is_passthrough) / nullif(sum(g.amount), 0), 2)
+        FROM {table} p JOIN {schema}.grants g USING (filer_ein, tax_year, line_number)
+      UNION ALL SELECT 'rows_not_in_grants', 'ALL', count(*) FROM {table} p
+        WHERE NOT EXISTS (SELECT 1 FROM {schema}.grants g WHERE (g.filer_ein, g.tax_year, g.line_number) = (p.filer_ein, p.tax_year, p.line_number))
+  grants_unmatched_breakdown:
+    description: Why grants from New England foundations did not get a recipient EIN, by reason and recipient class. Documents the unmatched share for the client.
+    grain: one row per foundation state x reason x recipient class
+    key:
+    - filer_state
+    - category
+    - recipient_class
+    source: data/outputs/ne_matching/ne_unmatched_breakdown.csv
+    load_mode: replace_all
+    owner: Workstream 2 - matching & View 2 (Menahil Bakhat)
+    scope: foundations in CT/MA/ME/NH/RI/VT
+    columns:
+    - name: filer_state
+      type: text
+      description: Foundation state.
+      allowed: &id002
+      - CT
+      - MA
+      - ME
+      - NH
+      - RI
+      - VT
+    - name: category
+      type: text
+      description: Reason code (same values as grants.match_tier for unmatched rows, e.g. BELOW_THRESHOLD, NO_CANDIDATE, SET_ASIDE).
+    - name: label
+      type: text
+      description: Plain-language reason.
+    - name: recipient_class
+      type: text
+      description: Task 3 recipient class.
+      allowed:
+      - organization
+      - government
+      - individual
+      - foreign
+      - unspecified
+      - unidentifiable
+    - name: rows
+      type: integer
+      description: Grant rows with this reason.
+      range:
+      - 0
+      - null
+    - name: dollars
+      type: numeric
+      description: Grant dollars with this reason.
+    - name: pct_of_eligible_rows
+      type: numeric
+      description: rows as a percent of the state's eligible grant rows.
+    metrics: |
+      SELECT 'rows' AS metric, 'ALL' AS dimension, count(*)::numeric AS value FROM {table}
+  recipient_placement:
+    description: Census tract of every matched grant recipient registered in New England, by its IRS-registered address (reused from org_placement when the recipient files a 990 itself, else its BMF address geocoded, else ZIP fallback). View 2 places grant dollars with this table.
+    grain: one row per recipient EIN
+    key:
+    - recipient_ein
+    source: data/outputs/ne_recipient_placement/ne_recipient_placement.csv
+    load_mode: replace_all
+    owner: Workstream 3 - geocoding & View 3 (Yunho Choi)
+    scope: recipients registered in CT/MA/ME/NH/RI/VT; tax years 2024-2025
+    columns:
+    - name: recipient_ein
+      type: text
+      description: 9-digit EIN of the grant recipient. Joins to grants.recipient_ein.
+      pattern: ^[0-9]{9}$
+    - name: state
+      type: text
+      description: 'Recipient state: IRS-registered state (filer placement, else BMF); grant-record state only when the EIN has no registered address.'
+      allowed: *id002
+    - name: n_grants
+      type: integer
+      description: Number of matched grants to this recipient from New England foundations (tax years 2024-2025).
+      range:
+      - 0
+      - null
+    - name: total_amount
+      type: numeric
+      description: Total matched grant dollars to this recipient.
+    - name: placement_method
+      type: text
+      description: Same values and meaning as ne_placement_*.
+      nullable: false
+      allowed:
+      - tract_direct
+      - tract_retry
+      - zip_fallback_cluster
+      - zip_fallback_area
+      - unplaced
+    - name: placement_precision
+      type: text
+      description: Precision of the final tract.
+      nullable: false
+      allowed:
+      - tract
+      - zip_approx
+      - none
+    - name: final_tract_geoid
+      type: text
+      description: 11-digit census tract GEOID of the recipient's registered address (same conventions as ne_placement_*); blank if unplaced.
+      pattern: ^[0-9]{11}$
+    - name: final_county_fips
+      type: text
+      description: 5-digit county FIPS; blank if unplaced.
+      pattern: ^[0-9]{5}$
+    - name: source
+      type: text
+      description: 'Where the location came from: filer_placement = reused from ne_placement_org (recipient files a 990); bmf_geocode = BMF street address geocoded by Census; bmf_zip = BMF ZIP fallback; none = no location.'
+      nullable: false
+      allowed:
+      - filer_placement
+      - bmf_geocode
+      - bmf_zip
+      - none
+    - name: unplaced_reason
+      type: text
+      description: Why the recipient is unplaced; blank if placed.
+      allowed:
+      - government_no_bmf
+      - revoked_ein
+      - unlisted_ein
+      - no_address
+      - zip_not_placeable
+    - name: census_match_status
+      type: text
+      description: Census result for the BMF street address; blank if not sent (reused or no street address).
+      allowed:
+      - Match
+      - No_Match
+      - Tie
+    - name: latitude
+      type: double precision
+      description: Census latitude of the BMF address (bmf_geocode rows only).
+    - name: longitude
+      type: double precision
+      description: Census longitude of the BMF address (bmf_geocode rows only).
+    - name: zip5
+      type: text
+      description: 5-digit ZIP from the BMF registered address; blank if not in BMF.
+      pattern: ^[0-9]{5}$
+    - name: main_match_method
+      type: text
+      description: Most common EIN match method among this recipient's grants (from ne_grant_matches.csv).
+    metrics: |
+      SELECT 'rows' AS metric, 'ALL' AS dimension, count(*)::numeric AS value FROM {table}
+      UNION ALL SELECT 'rows', state, count(*) FROM {table} GROUP BY state
+      UNION ALL SELECT 'dollars_pct_' || placement_precision, 'ALL', round(100.0 * sum(total_amount) / (SELECT sum(total_amount) FROM {table}), 1)
+        FROM {table} GROUP BY placement_precision
+      UNION ALL SELECT 'dollars_pct_' || placement_precision, state, round(100.0 * sum(total_amount) / sum(sum(total_amount)) OVER (PARTITION BY state), 1)
+        FROM {table} GROUP BY state, placement_precision
+      UNION ALL SELECT 'recipients_not_in_grants', 'ALL', count(*) FROM {table} r
+        WHERE NOT EXISTS (SELECT 1 FROM {schema}.grants g WHERE g.recipient_ein = r.recipient_ein)
+  view2_tracts:
+    description: 'View 2 (where foundation money lands) by census tract: foundation grant dollars received per resident, with and without pass-through recipients, next to poverty and income. Money is placed at the recipient''s registered address.'
+    grain: one row per Massachusetts census tract
+    key:
+    - final_tract_geoid
+    source: data/outputs/view2_where_money_lands/view2_tracts.csv
+    load_mode: replace_all
+    owner: Workstream 2 - matching & View 2 (Menahil Bakhat)
+    scope: MA only (final map and Demo Day scope); latest tax year per foundation
+    columns:
+    - name: final_tract_geoid
+      type: text
+      description: 11-digit census tract GEOID (state + county + tract). Primary key; keep as text.
+      pattern: ^[0-9]{11}$
+    - name: tract_name
+      type: text
+      description: Census tract name, county and state (from View 1).
+    - name: population
+      type: integer
+      description: ACS 2020-2024 total population (from View 1).
+      range:
+      - 0
+      - null
+    - name: poverty_rate_pct
+      type: numeric
+      description: ACS poverty rate (from View 1); need measure for need_group.
+      range:
+      - 0
+      - 100
+    - name: median_household_income
+      type: numeric
+      description: ACS median household income in dollars (from View 1); blank if suppressed.
+    - name: need_group
+      type: text
+      description: 'Poverty-rate group among areas with 500+ residents: top quarter, bottom quarter, the rest.'
+      nullable: false
+      allowed: &id003
+      - High need
+      - Middle
+      - Low need
+      - Low population (excluded)
+    - name: income_group
+      type: text
+      description: Median household income quarter among areas with 500+ residents.
+      nullable: false
+      allowed:
+      - Lowest income quarter
+      - Second quarter
+      - Third quarter
+      - Highest income quarter
+      - Low population (excluded)
+    - name: low_population_flag
+      type: boolean
+      description: True if population is under 500 (from View 1).
+    - name: college_area_flag
+      type: boolean
+      description: College or graduate students are 30%+ of people in poverty (from View 1). Flagged, not excluded.
+    - name: n_grants
+      type: integer
+      description: Foundation grants (990-PF) received by recipients placed in this area, latest tax year per foundation.
+      range:
+      - 0
+      - null
+    - name: n_recipients
+      type: integer
+      description: Distinct matched recipient EINs placed in this area.
+      range:
+      - 0
+      - null
+    - name: grant_dollars
+      type: numeric
+      description: Foundation grant dollars received in this area, latest tax year per foundation.
+      range:
+      - 0
+      - null
+    - name: grant_dollars_per_resident
+      type: numeric
+      description: Foundation grant dollars received per resident.
+      range:
+      - 0
+      - null
+    - name: grant_dollars_per_1k
+      type: numeric
+      description: Foundation grant dollars received per 1,000 residents.
+      range:
+      - 0
+      - null
+    - name: grant_dollars_excl_passthrough
+      type: numeric
+      description: grant_dollars minus dollars to DAF sponsors, community foundations, federated giving and other foundations.
+      range:
+      - 0
+      - null
+    - name: grant_dollars_per_resident_excl_passthrough
+      type: numeric
+      description: grant_dollars_excl_passthrough per resident (View 2 toggle).
+      range:
+      - 0
+      - null
+    - name: grant_dollars_per_1k_excl_passthrough
+      type: numeric
+      description: grant_dollars_excl_passthrough per 1,000 residents (View 2 toggle).
+      range:
+      - 0
+      - null
+    - name: passthrough_dollars
+      type: numeric
+      description: Dollars to pass-through recipients (see ne_grant_passthrough_labels.csv).
+      range:
+      - 0
+      - null
+    - name: dollars_placed_by_zip
+      type: numeric
+      description: Dollars placed only approximately by ZIP code (recipient placement zip_fallback_cluster / zip_fallback_area, or the grant ZIP for unmatched recipients).
+      range:
+      - 0
+      - null
+    - name: dollars_unmatched_recipient
+      type: numeric
+      description: Dollars to recipients with no matched EIN, placed by the ZIP on the grant.
+      range:
+      - 0
+      - null
+    metrics: |
+      SELECT 'rows' AS metric, 'ALL' AS dimension, count(*)::numeric AS value FROM {table}
+      UNION ALL SELECT 'grant_dollars_total', 'ALL', sum(grant_dollars) FROM {table}
+      UNION ALL SELECT 'areas_by_need_group', need_group, count(*) FROM {table} GROUP BY need_group
+      UNION ALL SELECT 'areas_with_no_grants_pct', need_group, round(100.0 * avg((coalesce(grant_dollars, 0) = 0)::int), 1) FROM {table} GROUP BY need_group
+  view2_towns:
+    description: 'View 2 (where foundation money lands) by town: foundation grant dollars received per resident, with and without pass-through recipients, next to poverty and income. Money is placed at the recipient''s registered address.'
+    grain: one row per Massachusetts city or town
+    key:
+    - town_geoid
+    source: data/outputs/view2_where_money_lands/view2_towns.csv
+    load_mode: replace_all
+    owner: Workstream 2 - matching & View 2 (Menahil Bakhat)
+    scope: MA only (final map and Demo Day scope); latest tax year per foundation
+    columns:
+    - name: town_geoid
+      type: text
+      description: 10-digit county subdivision (city or town) GEOID. Primary key; keep as text.
+      pattern: ^[0-9]{10}$
+    - name: town
+      type: text
+      description: Town name (from View 1).
+    - name: population
+      type: integer
+      description: ACS 2020-2024 total population (from View 1).
+      range:
+      - 0
+      - null
+    - name: poverty_rate_pct
+      type: numeric
+      description: ACS poverty rate (from View 1); need measure for need_group.
+      range:
+      - 0
+      - 100
+    - name: median_household_income
+      type: numeric
+      description: ACS median household income in dollars (from View 1); blank if suppressed.
+    - name: need_group
+      type: text
+      description: 'Poverty-rate group among areas with 500+ residents: top quarter, bottom quarter, the rest.'
+      nullable: false
+      allowed: *id003
+    - name: income_group
+      type: text
+      description: Median household income quarter among areas with 500+ residents.
+      nullable: false
+      allowed:
+      - Lowest income quarter
+      - Second quarter
+      - Third quarter
+      - Highest income quarter
+      - Low population (excluded)
+    - name: low_population_flag
+      type: boolean
+      description: True if population is under 500 (from View 1).
+    - name: college_area_flag
+      type: boolean
+      description: College or graduate students are 30%+ of people in poverty (from View 1). Flagged, not excluded.
+    - name: n_grants
+      type: integer
+      description: Foundation grants (990-PF) received by recipients placed in this area, latest tax year per foundation.
+      range:
+      - 0
+      - null
+    - name: n_recipients
+      type: integer
+      description: Distinct matched recipient EINs placed in this area.
+      range:
+      - 0
+      - null
+    - name: grant_dollars
+      type: numeric
+      description: Foundation grant dollars received in this area, latest tax year per foundation.
+      range:
+      - 0
+      - null
+    - name: grant_dollars_per_resident
+      type: numeric
+      description: Foundation grant dollars received per resident.
+      range:
+      - 0
+      - null
+    - name: grant_dollars_per_1k
+      type: numeric
+      description: Foundation grant dollars received per 1,000 residents.
+      range:
+      - 0
+      - null
+    - name: grant_dollars_excl_passthrough
+      type: numeric
+      description: grant_dollars minus dollars to DAF sponsors, community foundations, federated giving and other foundations.
+      range:
+      - 0
+      - null
+    - name: grant_dollars_per_resident_excl_passthrough
+      type: numeric
+      description: grant_dollars_excl_passthrough per resident (View 2 toggle).
+      range:
+      - 0
+      - null
+    - name: grant_dollars_per_1k_excl_passthrough
+      type: numeric
+      description: grant_dollars_excl_passthrough per 1,000 residents (View 2 toggle).
+      range:
+      - 0
+      - null
+    - name: passthrough_dollars
+      type: numeric
+      description: Dollars to pass-through recipients (see ne_grant_passthrough_labels.csv).
+      range:
+      - 0
+      - null
+    - name: dollars_placed_by_zip
+      type: numeric
+      description: Dollars placed only approximately by ZIP code (recipient placement zip_fallback_cluster / zip_fallback_area, or the grant ZIP for unmatched recipients).
+      range:
+      - 0
+      - null
+    - name: dollars_unmatched_recipient
+      type: numeric
+      description: Dollars to recipients with no matched EIN, placed by the ZIP on the grant.
+      range:
+      - 0
+      - null
+    metrics: |
+      SELECT 'rows' AS metric, 'ALL' AS dimension, count(*)::numeric AS value FROM {table}
+      UNION ALL SELECT 'grant_dollars_total', 'ALL', sum(grant_dollars) FROM {table}
+      UNION ALL SELECT 'areas_by_need_group', need_group, count(*) FROM {table} GROUP BY need_group
+      UNION ALL SELECT 'areas_with_no_grants_pct', need_group, round(100.0 * avg((coalesce(grant_dollars, 0) = 0)::int), 1) FROM {table} GROUP BY need_group
+      UNION ALL SELECT 'grant_dollars_diff_vs_tracts', 'ALL', (SELECT sum(grant_dollars) FROM {table}) - (SELECT sum(grant_dollars) FROM {schema}.view2_tracts)
+  view3_mix_summary_tracts:
+    description: 'View 3 summary (tract level): share of each nonprofit type in high-, middle- and low-need areas.'
+    grain: one row per need group x nonprofit type
+    key:
+    - need_group
+    - category
+    source: data/outputs/view3_nonprofit_mix/view3_mix_summary_tracts.csv
+    load_mode: replace_all
+    owner: Workstream 3 - geocoding & View 3 (Yunho Choi)
+    scope: MA only
+    columns:
+    - name: need_group
+      type: text
+      description: Need group.
+      allowed:
+      - High need
+      - Middle
+      - Low need
+    - name: category
+      type: text
+      description: NTEE category.
+      allowed: &id004
+      - Human services
+      - Health
+      - Education
+      - Arts & culture
+      - Environment & animals
+      - Recreation & sports
+      - Religion
+      - Community & philanthropy
+      - Other
+      - Unknown (no NTEE code)
+    - name: organizations
+      type: integer
+      description: Organizations in this need group and category.
+      range:
+      - 0
+      - null
+    - name: residents
+      type: integer
+      description: Total residents in the need group.
+      range:
+      - 0
+      - null
+    - name: per_1k_residents
+      type: numeric
+      description: organizations / residents x 1,000 (pooled; pulled up by downtown HQ tracts, so not used for the main chart).
+      range:
+      - 0
+      - null
+    - name: share_of_known_pct
+      type: numeric
+      description: Share of organizations with an NTEE code in this category; blank for Unknown.
+      range:
+      - 0
+      - 100
+    - name: share_of_all_pct
+      type: numeric
+      description: Share of all organizations (including Unknown) in this category.
+      range:
+      - 0
+      - 100
+    metrics: |
+      SELECT 'rows' AS metric, 'ALL' AS dimension, count(*)::numeric AS value FROM {table}
+  view3_mix_summary_towns:
+    description: 'View 3 summary (town level): share of each nonprofit type in high-, middle- and low-need areas.'
+    grain: one row per need group x nonprofit type
+    key:
+    - need_group
+    - category
+    source: data/outputs/view3_nonprofit_mix/view3_mix_summary_towns.csv
+    load_mode: replace_all
+    owner: Workstream 3 - geocoding & View 3 (Yunho Choi)
+    scope: MA only
+    columns:
+    - name: need_group
+      type: text
+      description: Need group.
+      allowed:
+      - High need
+      - Middle
+      - Low need
+    - name: category
+      type: text
+      description: NTEE category.
+      allowed: *id004
+    - name: organizations
+      type: integer
+      description: Organizations in this need group and category.
+      range:
+      - 0
+      - null
+    - name: residents
+      type: integer
+      description: Total residents in the need group.
+      range:
+      - 0
+      - null
+    - name: per_1k_residents
+      type: numeric
+      description: organizations / residents x 1,000 (pooled; pulled up by downtown HQ tracts, so not used for the main chart).
+      range:
+      - 0
+      - null
+    - name: share_of_known_pct
+      type: numeric
+      description: Share of organizations with an NTEE code in this category; blank for Unknown.
+      range:
+      - 0
+      - 100
+    - name: share_of_all_pct
+      type: numeric
+      description: Share of all organizations (including Unknown) in this category.
+      range:
+      - 0
+      - 100
+    metrics: |
+      SELECT 'rows' AS metric, 'ALL' AS dimension, count(*)::numeric AS value FROM {table}
+  view3_presence_summary_tracts:
+    description: 'View 3 summary (tract level): share of areas with at least one nonprofit of each type (the main View 3 measure).'
+    grain: one row per need group x nonprofit type
+    key:
+    - need_group
+    - category
+    source: data/outputs/view3_nonprofit_mix/view3_presence_summary_tracts.csv
+    load_mode: replace_all
+    owner: Workstream 3 - geocoding & View 3 (Yunho Choi)
+    scope: MA only
+    columns:
+    - name: need_group
+      type: text
+      description: Need group.
+      allowed:
+      - High need
+      - Middle
+      - Low need
+    - name: category
+      type: text
+      description: All nonprofits or an NTEE category.
+      allowed:
+      - All nonprofits
+      - Human services
+      - Health
+      - Education
+      - Arts & culture
+      - Environment & animals
+      - Recreation & sports
+      - Religion
+      - Community & philanthropy
+      - Other
+    - name: areas
+      type: integer
+      description: Number of tracts (or towns) in the need group.
+      range:
+      - 0
+      - null
+    - name: areas_with_any
+      type: integer
+      description: Areas with at least one organization of this category.
+      range:
+      - 0
+      - null
+    - name: pct_areas_with_any
+      type: numeric
+      description: areas_with_any / areas x 100 (main View 3 measure; not affected by downtown HQ clusters).
+      range:
+      - 0
+      - 100
+    metrics: |
+      SELECT 'rows' AS metric, 'ALL' AS dimension, count(*)::numeric AS value FROM {table}
+  view3_presence_summary_towns:
+    description: 'View 3 summary (town level): share of areas with at least one nonprofit of each type (the main View 3 measure).'
+    grain: one row per need group x nonprofit type
+    key:
+    - need_group
+    - category
+    source: data/outputs/view3_nonprofit_mix/view3_presence_summary_towns.csv
+    load_mode: replace_all
+    owner: Workstream 3 - geocoding & View 3 (Yunho Choi)
+    scope: MA only
+    columns:
+    - name: need_group
+      type: text
+      description: Need group.
+      allowed:
+      - High need
+      - Middle
+      - Low need
+    - name: category
+      type: text
+      description: All nonprofits or an NTEE category.
+      allowed:
+      - All nonprofits
+      - Human services
+      - Health
+      - Education
+      - Arts & culture
+      - Environment & animals
+      - Recreation & sports
+      - Religion
+      - Community & philanthropy
+      - Other
+    - name: areas
+      type: integer
+      description: Number of tracts (or towns) in the need group.
+      range:
+      - 0
+      - null
+    - name: areas_with_any
+      type: integer
+      description: Areas with at least one organization of this category.
+      range:
+      - 0
+      - null
+    - name: pct_areas_with_any
+      type: numeric
+      description: areas_with_any / areas x 100 (main View 3 measure; not affected by downtown HQ clusters).
+      range:
+      - 0
+      - 100
+    metrics: |
+      SELECT 'rows' AS metric, 'ALL' AS dimension, count(*)::numeric AS value FROM {table}
