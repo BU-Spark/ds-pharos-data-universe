@@ -448,7 +448,14 @@ Uses So Far
 
 **5. Data quality findings.** The team found 2,379 990-EZ filings that are in the header table but missing from the summary table, and found that the recipient EIN field on 990-PF grants is filled in 80.6% of rows but holds a usable 9-digit EIN in only 72.3%.
 
-* What (other) tasks could the dataset be used for?  
+Other Possible Uses
+
+- **Tracking change over time:** re-running the pipeline each month (IRS refresh) and each year (new ACS release) shows how nonprofit density and foundation funding change in each area.
+- **More timely signals:** the IRS Business Master File is updated monthly, so new registrations and revoked organizations can be mapped by tract months before their 990s are filed. This helps with the 1+ year lag in 990 data.
+- **Funding flow analysis:** grants linked to recipient EINs connect foundations to the organizations they fund, so Pharos can follow money across areas, find organizations that depend on a few funders, and separate pass-through dollars (DAFs, community foundations) from direct support.
+- **Context for the follow-on predictive project:** the tract-level community indicators, placement and grant links can serve as inputs for the planned spring project on nonprofit health, as long as results stay at the area level or are reviewed carefully (see below).
+- **Gap analysis for funders and journalists:** the area-level tables show where high need meets few nonprofits or little foundation money, as a starting point for local reporting or grantmaking.
+
 * Is there anything about the composition of the dataset or the way it was collected and preprocessed/cleaned/labeled that might impact future uses?   
 * Are there tasks for which the dataset should not be used? If so, please provide a description.
 
