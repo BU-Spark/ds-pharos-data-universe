@@ -419,7 +419,7 @@ Uses to Avoid
 
 Internal (Restricted) for the full dataset, with the aggregated outputs suitable for open access.
 
-- **Internal (Restricted):** the organization- and grant-level tables, built from IRS filing extracts that Pharos Intelligence provided. The 990-PF grant lines these come from include recipient names, and some recipients are individuals. Our outputs set grants to individuals aside (see Redaction and privacy), but the grant-level source data should stay restricted. These tables are meant to load into a separate schema (pharos_ext) in Pharos's Postgres database, keyed on EIN + tax year (and tract), as agreed with the client.
+- **Internal (Restricted):** the organization- and grant-level tables, built from IRS filing extracts that Pharos Intelligence provided. The 990-PF grant lines these come from include recipient names, and some recipients are individuals. Our outputs set grants to individuals aside (see Redaction and privacy), but the grant-level source data should stay restricted. These tables are meant to load into a separate schema (irs_analysis) in Pharos's Postgres database, keyed on EIN + tax year (and tract), as agreed with the client.
 - **Open access possible:** the area-level outputs (one row per census tract or town: nonprofit counts and density by type, desert groups, grant dollars per resident, nonprofit mix). They combine public sources (IRS 990 data, IRS Business Master File, Census ACS) and contain no individual-level information. The phone version of the combined map is already public for Demo Day: https://pharos-nonprofit-map.netlify.app/
 
 We did not set a formal access level with the client, so the final decision rests with Pharos Intelligence.
@@ -430,7 +430,7 @@ We did not set a formal access level with the client, so the final decision rest
 - **Keeping data current:** Re-run when the IRS data refreshes (monthly in Pharos's database) and when the Census Bureau releases new ACS 5-year estimates (yearly). Each run logs row counts and match rates.
 - **Extending the scope:** The placement file (`ne_placement_org.csv`) already covers all six New England states, so the views can extend beyond Massachusetts by changing the state settings and pulling ACS data for those states. National coverage is possible, but runs would take much longer.
 - **Contributing code:** Work goes on a branch created from `dev` in the GitHub repository (BU-Spark/ds-pharos-data-universe) and merges through a pull request. Each folder under `src/` has a README with inputs, how to run and outputs.
-- **Documentation:** New columns go in the data dictionary (`docs/data_dictionary.md`: file, column, type, description, allowed values). EIN, ZIP and GEOID columns stay as text to keep leading zeros.
+- **Documentation:** New columns are added to `src/pipeline/schema.yml` (name, type, description, and allowed values or ranges); the next load adds them to the database and regenerates the data dictionary (`docs/data_dictionary.md`, `docs/data_dictionary.csv`, `docs/schema.sql`). EIN, ZIP and GEOID columns stay as text to keep leading zeros.
 - **Updating the map:** After new outputs, rebuild the map with `combined_map.py` (add `--mobile` for the phone version) and upload the new `index.html` to the Netlify site with "Drop new files". The address and the poster's QR code stay the same.
 
 ## Other
