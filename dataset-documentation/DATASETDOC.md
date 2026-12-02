@@ -102,203 +102,145 @@ The integrated dataset built by the team was created to fill a specific gap. A 9
 
 The task was to make this join usable in production for Pharos, report accurate match rates, and demonstrate descriptive views the join makes possible: nonprofit concentration compared to economic need (nonprofit deserts versus over-concentration), where foundation money lands, and the mix of nonprofit types across communities. The data is intended for aggregate, descriptive analysis and not for scoring the health or risk of individual organizations.
 
-*Composition*
+## Composition
 
-* What do the instances that comprise the dataset represent? Are there multiple types of instances? What is the format of the instances?
+Instances
 
-  There are several types of instances, all stored as tabular data (CSV and Parquet) with a geospatial component (Census tract GEOIDs, latitude/longitude from geocoding, and Census boundary files for maps):
+There are six types of instances. All are tabular (CSV and Parquet) with a geographic component: Census tract GEOIDs, latitude and longitude from geocoding, and Census boundary files for the maps.
 
-  1. **Filings and organizations.** One row per IRS 990, 990-EZ or 990-PF filing (key: EIN + tax_year + form_type), and one row per organization (EIN), each placed in a Census tract.
-  2. **Foundation grants.** One row per grant reported on Form 990-PF Part XV (key: filer_ein + taxyear + line_number), with the recipient's name, address, amount and purpose, plus the team's match result (recipient EIN, method, tier).
-  3. **Grant recipients.** One row per matched recipient EIN, placed in a Census tract using its IRS-registered address.
-  4. **Reference organizations.** A name index built from the IRS Business Master File, Publication 78, the auto-revocation list and Pharos 990/990-PF filers (one row per known name per EIN).
-  5. **Geographic areas.** One row per Massachusetts Census tract or city/town, with ACS indicators, nonprofit counts and view outputs (density, grant dollars, nonprofit mix).
+1. **Filings and organizations.** One row per IRS 990, 990-EZ or 990-PF filing (key: EIN + tax_year + form_type), and one row per organization (EIN), each placed in a Census tract.
+2. **Foundation grants.** One row per grant reported on Form 990-PF Part XIV (key: filer_ein + taxyear + line_number), with the recipient's name, address, amount and purpose, plus the team's match result (recipient EIN, method, tier).
+3. **Grant recipients.** One row per matched recipient EIN, placed in a Census tract using its IRS-registered address.
+4. **Reference organizations.** A name index built from the IRS Business Master File, Publication 78, the auto-revocation list and Pharos 990/990-PF filers (one row per known name per EIN).
+5. **Geographic areas.** One row per Massachusetts Census tract or city/town, with ACS indicators, nonprofit counts and view outputs (density, grant dollars, nonprofit mix).
+6. **Database tables.** The team's outputs are loaded into 22 tables in a separate Postgres schema, `irs_analysis`, with the same keys. Every column is described in `docs/data_dictionary.md` in the GitHub repository.
 
-  Text fields (organization names, mission statements, grant purpose) are stored as raw text alongside normalized versions used for matching. The final views are also delivered as interactive HTML maps.
+Text fields (organization names, mission statements, grant purpose) are stored as raw text next to the normalized versions used for matching. The final views are also delivered as interactive HTML maps.
 
-* How many instances are there in total (of each type, if appropriate)?
+Number of Instances
 
-  - 990-PF grant rows (national, tax years 2024–2025): 2,224,978 grants from 97,143 foundations
-  - 990/990-EZ header (national): 766,551 filings, 581,496 EINs; 990-PF header: 190,674 filings, 126,428 EINs
-  - New England filings placed in tracts: 61,174 filings (MA 29,258; CT 12,839; RI 3,890; NH 5,946; VT 3,740; ME 5,501), representing 46,287 organizations
-  - Grants made by Massachusetts foundations: 90,906 rows, of which 85,010 are eligible for matching
-  - New England grant recipients placed in tracts: 20,363 recipients ($7.26B in matched grants)
-  - View 2 grants to MA recipients (latest tax year per foundation): 72,210 grants, $5.14B
-  - Reference name index: about 4.3 million names (BMF alone has about 1.98 million organizations)
-  - Geographic areas: 1,620 Massachusetts Census tracts and 351 Massachusetts cities and towns (22,006 organizations placed in MA tracts are used in the views)
+- **990-PF grant rows (national, tax years 2024–2025):** 2,224,978 grants from 97,143 foundations
+- **990/990-EZ header (national):** 766,551 filings, 581,496 EINs. **990-PF header:** 190,674 filings, 126,428 EINs
+- **New England filings:** 61,174 (MA 29,258; CT 12,839; RI 3,890; NH 5,946; VT 3,740; ME 5,501) from 46,287 organizations; 97.4% placed in a Census tract
+- **Grants made by Massachusetts foundations:** 90,906 rows, of which 85,010 are eligible for matching
+- **New England grant recipients:** 20,363 recipients ($7.26B in matched grants); 934 could not be placed
+- **View 2 grants to Massachusetts recipients (latest tax year per foundation):** 72,210 grants, $5.14B
+- **Reference name index:** about 4.3 million names (the BMF alone has about 1.98 million organizations)
+- **Geographic areas:** 1,620 Massachusetts Census tracts and 351 cities and towns (22,006 organizations placed in Massachusetts tracts are used in the views)
 
-* Does the dataset contain all possible instances or is it a sample of instances from a larger set?
+Completeness and Sampling
 
-  It is a deterministic subset, not a random sample. The larger set is every 990, 990-EZ and 990-PF filing in the Pharos database. We used tax years 2024–2025 only, as provided in the client extract. EIN matching was run on all 2,224,978 grants nationally, because grants cross state lines and the IRS reference lists are national. Geocoding and tract placement cover the six New England states, which the client approved at the Nov 13 meeting as a regional test case. The enrichment views cover Massachusetts only.
+The dataset is a deterministic subset, not a random sample. The larger set is every 990, 990-EZ and 990-PF filing in the Pharos database. We used tax years 2024–2025 only, as provided in the client extract. EIN matching ran on all 2,224,978 grants nationally, because grants cross state lines and the IRS reference lists are national. Geocoding and tract placement cover the six New England states, which the client approved at the Nov 13 meeting as a regional test case. The enrichment views cover Massachusetts only.
 
-  The subset is not representative of the U.S. as a whole. New England is wealthier and more urban than the national average, and has a high concentration of universities, hospitals and foundations. This makes it a useful test region but not a stand-in for other regions. The source data also leaves some organizations out. Organizations that file only the 990-N e-Postcard, and most churches, do not file a 990, so they are not in the Pharos database. Very small and religious organizations are therefore under-counted.
+The subset is not representative of the U.S. as a whole. New England is wealthier and more urban than the national average and has a high concentration of universities, hospitals and foundations, which makes it a useful test region but not a stand-in for other regions. The source data also leaves some organizations out: organizations that file only the 990-N e-Postcard, and most churches, do not file a 990, so very small and religious organizations are under-counted.
 
-* What data does each instance consist of? "Raw" data or features?
+Instance Contents
 
-  Each instance combines raw fields with features the team derived:
-  - **Raw (from Pharos and IRS):** EIN, tax year, form type, organization name, street, city, state, ZIP, mission text; for grants, recipient name (two lines plus a person-name field), recipient EIN as typed, address, amount and purpose.
-  - **Derived by the team:** cleaned and normalized names, ZIPs and EINs; recipient class; match method, match tier, matched EIN and candidate EINs; Census tract GEOID with placement method and precision; NTEE category group; pass-through label; and area-level features (nonprofits per 1,000 residents, grant dollars per resident, need group, desert / over-concentration group, college-area flag).
-  - **ACS (tract and town level, 2020–2024 5-year estimates):** population, median household income, poverty rate, unemployment rate, bachelor's degree or higher, median age and share under 18, race and ethnicity shares, rent burden, and poverty status by school enrollment.
+Each instance combines raw fields with features the team derived:
 
-* Is there any information missing from individual instances?
+- **Raw (from Pharos and the IRS):** EIN, tax year, form type, organization name, street, city, state, ZIP and mission text; for grants, the recipient name (two lines plus a person-name field), the recipient EIN as typed, address, amount and purpose.
+- **Derived by the team:** cleaned and normalized names, ZIPs and EINs; recipient class; match method, match tier, matched EIN and candidate EINs; Census tract GEOID with placement method and precision; NTEE category group; pass-through label; and area-level features (nonprofits per 1,000 residents, grant dollars per resident, need group, desert or over-concentration group, college-area flag).
+- **ACS (tract and town level, 2020–2024 5-year estimates):** population, median household income, poverty rate, unemployment rate, bachelor's degree or higher, median age and share under 18, race and ethnicity shares, rent burden, and poverty status by school enrollment.
 
-  Yes:
-  - **Recipient EINs on 990-PF grants:** across 2.2M grants, the recipient EIN is blank in 19.4% of rows and holds a word such as "INDIVIDUAL" (5.8%), "FOREIGN" (1.4%) or "GOVERNMENT" (1.0%) in others. Only 72.4% hold a real 9-digit EIN, because foundations are not required to report recipient EINs. After matching, about 18% of eligible grants from MA foundations (15,652 of 85,010) still have no EIN, mostly because no close name exists in the IRS reference lists.
-  - **Street addresses:** 26% of nonprofit addresses and 23% of foundation addresses are PO boxes, which cannot be geocoded to a tract. These are placed approximately by ZIP. About 2.6% of New England filings, and 934 of the 20,363 recipients, could not be placed at all (PO-box-only ZIPs with no Census area, government agencies not listed in the BMF, revoked EINs, or no address).
-  - **NTEE codes:** about 26% of Massachusetts organizations have no NTEE code in the BMF, so they count toward "all nonprofits" but not toward any type.
-  - **Short-form filers:** about 40% of filings are 990-EZ, which leaves out details such as staff and volunteer counts. Volunteer count is filled in for only 42.5% of filings.
-  - **ACS values:** some tracts have suppressed or missing estimates. In the Suffolk County test pull, median household income was missing for 18 of 235 tracts and poverty rate for 9.
-  - **Truncated names:** some recipient names are cut off at 35 or 75 characters on the form. These rows are flagged (`name_maybe_truncated`).
+Missing Information
 
-* Are there recommended data splits (e.g., training, development/validation, testing)?
+- **Recipient EINs on 990-PF grants:** across 2.2M grants, the recipient EIN is blank in 19.4% of rows and holds a word such as "INDIVIDUAL" (5.8%), "FOREIGN" (1.4%) or "GOVERNMENT" (1.0%) in others. Only 72.4% hold a real 9-digit EIN, because foundations are not required to report recipient EINs. After matching, about 18% of eligible grants from Massachusetts foundations (15,652 of 85,010) still have no EIN, mostly because no close name exists in the IRS reference lists.
+- **Street addresses:** 26% of nonprofit addresses and 23% of foundation addresses are PO boxes, which cannot be geocoded to a tract and are placed approximately by ZIP. About 2.6% of New England filings, and 934 of the 20,363 recipients, could not be placed at all (PO-box-only ZIPs with no Census area, government agencies not listed in the BMF, revoked EINs, or no address).
+- **NTEE codes:** about 26% of Massachusetts organizations have no NTEE code in the BMF, so they count toward "all nonprofits" but not toward any type.
+- **Short-form filers:** about 40% of filings are 990-EZ, which leaves out details such as staff and volunteer counts. Volunteer count is filled in for only 42.5% of filings.
+- **ACS values:** some tracts have suppressed or missing estimates. In the Suffolk County test pull, median household income was missing for 18 of 235 tracts and the poverty rate for 9.
+- **Truncated names:** some recipient names are cut off at 35 or 75 characters on the form. These rows are flagged (`name_maybe_truncated`).
 
-  No. The dataset is built for descriptive analysis, not model training, so there are no training, validation or test splits. The only held-out data was a set of about 3,000 Schedule I recipient names with known EINs, used to measure fuzzy-matching precision and choose the 0.85 similarity cutoff. It is a validation set for the matching method, not a split of the dataset.
+Data Splits
 
-* Are there any errors, sources of noise, or redundancies in the dataset?
+None. The dataset is built for descriptive analysis, not model training, so there are no training, validation or test splits. The only held-out data was a set of about 3,000 Schedule I recipient names with known EINs, used to measure fuzzy-matching precision and choose the 0.85 similarity cutoff. It validates the matching method; it is not a split of the dataset.
 
-  Yes:
-  - **Matching errors:** fuzzy matches had about 91% EIN-level precision on the held-out Schedule I test. In a hand check of 150 fuzzy matches, 146 were correct, 2 were wrong (look-alike organizations, e.g. a school matched to a scholarship fund for that school) and 2 were unclear. Several exact-match categories are kept but flagged as lower confidence (`ein_name_disagrees`, `ein_government_likely`, `ein_revoked`, `ein_unlisted_kept`). A small number of reported EINs contain typos.
-  - **Approximate placement:** ZIP-based placement gets the town right but not always the tract (in a hand check, 10 of 10 ZIP-placed organizations were in the correct town and about 6 of 10 in the most likely tract). Every row carries `placement_precision` (`tract`, `zip_approx`, `none`).
-  - **Filing address vs. service area:** addresses are headquarters or mailing locations, not where services are delivered. Many foundations register at law or trust offices; for example, one downtown Boston tract (701.04) has 744 registered organizations, 435 of them foundations.
-  - **ACS noise:** ACS values are survey estimates with margins of error, which are large for small tracts. Tracts with fewer than 500 residents are left out of rate calculations. College-area tracts have high poverty rates driven by off-campus students and are flagged.
-  - **Skewed dollar values:** a few very large grants dominate dollar totals (e.g. pharmaceutical patient-assistance foundations reporting billions in donated drugs as single grants), so row-based rates are reported first.
-  - **Redundancies:** organizations can appear in both tax years and as both filer and recipient. EIN + tax_year is not fully unique (2 organizations filed both a 990 and a 990-PF in the same year). The reference name index deliberately keeps several names per EIN. The 990 summary table has about 2,400 fewer filings than the header table. View 2 keeps only each foundation's latest tax year to avoid double counting.
+Errors, Noise and Redundancies
 
-* Is the dataset self-contained, or does it link to or otherwise rely on external resources?
+- **Matching errors:** fuzzy matches had about 91% EIN-level precision on the held-out Schedule I test. In a hand check of 150 fuzzy matches, 146 were correct, 2 were wrong (look-alike organizations, e.g. a school matched to a scholarship fund for that school) and 2 were unclear. Several exact-match categories are kept but flagged as lower confidence (`ein_name_disagrees`, `ein_government_likely`, `ein_revoked`, `ein_unlisted_kept`). A small number of reported EINs contain typos.
+- **Approximate placement:** ZIP-based placement gets the town right but not always the tract (in a hand check, 10 of 10 ZIP-placed organizations were in the correct town and about 6 of 10 in the most likely tract). Every row carries `placement_precision` (`tract`, `zip_approx`, `none`).
+- **Filing address vs. service area:** addresses are headquarters or mailing locations, not where services are delivered. Many foundations register at law or trust offices; for example, one downtown Boston tract (701.04) has 731 registered organizations, 440 of them foundations.
+- **ACS noise:** ACS values are survey estimates with margins of error, which are large for small tracts. Tracts with fewer than 500 residents are left out of rate calculations. College-area tracts have high poverty rates driven by off-campus students and are flagged.
+- **Skewed dollar values:** a few very large grants dominate dollar totals (e.g. pharmaceutical patient-assistance foundations reporting billions in donated drugs as single grants), so row-based rates are reported first.
+- **Redundancies:** organizations can appear in both tax years and as both filer and recipient. EIN + tax_year is not fully unique (2 organizations filed both a 990 and a 990-PF in the same year). The reference name index deliberately keeps several names per EIN. The 990 summary table has about 2,400 fewer filings than the header table. View 2 keeps only each foundation's latest tax year to avoid double counting.
 
-  It relies on external resources:
-  - **Pharos IRS 990 database** (client-owned; extracts shared via the client's Google Drive): needed to rebuild everything.
-  - **IRS EO Business Master File, Publication 78 and auto-revocation list:** https://www.irs.gov/charities-non-profits/tax-exempt-organization-search-bulk-data-downloads
-  - **Census Data API, ACS 5-year 2020–2024:** https://api.census.gov/data/2024/acs/acs5 (requires a free API key)
-  - **Census Geocoder (batch):** https://geocoding.geo.census.gov/geocoder/
-  - **Census ZCTA-to-tract relationship file, Gazetteer, and TIGER/cartographic boundary files:** https://www2.census.gov/geo/
-  - The combined HTML map loads Leaflet and an Esri basemap from the web, so it needs an internet connection to display.
+External Resources
 
-  * Are there guarantees that they will exist, and remain constant, over time?
+The dataset relies on external resources:
 
-    No. The IRS republishes the BMF monthly, and organizations that lose exempt status are removed from it, so a later download will differ from ours (which is why the revocation list was added). Pharos refreshes its database monthly from IRS XML. The Census Geocoder's address ranges are updated over time. Published ACS vintages and Census relationship files do not change once released, but newer vintages replace them.
+- **Pharos IRS 990 database** (client-owned; extracts shared through the client's Google Drive): needed to rebuild everything.
+- **IRS EO Business Master File, Publication 78 and auto-revocation list:** https://www.irs.gov/charities-non-profits/tax-exempt-organization-search-bulk-data-downloads
+- **Census Data API, ACS 5-year 2020–2024:** https://api.census.gov/data/2024/acs/acs5 (requires a free API key)
+- **Census Geocoder (batch):** https://geocoding.geo.census.gov/geocoder/
+- **Census ZCTA-to-tract relationship file, Gazetteer, and TIGER/cartographic boundary files:** https://www2.census.gov/geo/
+- **Map display:** the combined HTML map loads Leaflet and an Esri basemap from the web, so it needs an internet connection to display.
 
-  * Are there official archival versions of the complete dataset?
+These resources are not guaranteed to stay the same over time. The IRS republishes the BMF monthly and removes organizations that lose exempt status, so a later download will differ from ours (which is why the revocation list was added). Pharos refreshes its database monthly from IRS XML, and the Census Geocoder's address ranges are updated over time. Published ACS vintages and Census relationship files do not change once released, but newer vintages replace them.
 
-    There is no official archive of the external resources as of our pull. To make the work reproducible, the team saved the downloaded IRS reference files (with download dates in `download_log.json`; BMF posted 2026-10-13), the Census Geocoder batch results and all intermediate outputs to the project Google Drive (Data/raw/andData/outputs/). The ACS values used in the views are saved in the View 1 tract and town tables (tracts_by_type.csv, towns_by_type.csv).
+There is no official archive of the external resources as of our pull. To make the work reproducible, the team saved the downloaded IRS reference files (with download dates in `download_log.json`; BMF posted 2026-10-13), the Census Geocoder batch results and all intermediate outputs to the project Google Drive (Data/raw/ and Data/outputs/). The ACS values used in the views are saved in the View 1 tract and town tables (tracts_by_type.csv, towns_by_type.csv).
 
-  * Are there any restrictions (e.g., licenses, fees) associated with any of the external resources?
+The IRS and Census datasets are free U.S. government public data. The Census API requires a free key and is subject to the Census Bureau's API terms of service. The Pharos database and extracts are the client's property; access is granted by Pharos and they should not be redistributed without its permission. The Esri basemap is subject to Esri's terms of use. No paid or third-party data sources were used, at the client's request.
 
-    The IRS and Census datasets are free U.S. government public data. The Census API requires a free key and is subject to the Census Bureau's API terms of service. The Pharos database and extracts are the client's property; access is granted by Pharos and they should not be redistributed without its permission. The Esri basemap is subject to Esri's terms of use. No paid or third-party data sources were used; the client asked us to avoid them.
+Confidential Data
 
-* Does the dataset contain data that might be considered confidential?
+No legally privileged or confidential data. All 990, 990-EZ and 990-PF filings are public records under federal law, and the IRS and Census data are public. However, the Pharos database is a proprietary compilation owned by the client, so the raw extracts should be treated as restricted.
 
-  No legally privileged or confidential data. All 990, 990-EZ and 990-PF filings are public records under federal law, and the IRS and Census data are public. However, the Pharos database is a proprietary compilation owned by the client, so the raw extracts should be treated as restricted.
+Sensitive or Offensive Content
 
-* Does the dataset contain data that, if viewed directly, might be offensive, insulting, threatening, or might otherwise cause anxiety?
+No offensive content. However, area labels such as "nonprofit desert", "possible funding gap" or "high need" could stigmatize communities if taken out of context, and ACS race and ethnicity indicators sit next to poverty measures. These labels describe counts and survey estimates for an area. They say nothing about the quality of any organization or the people who live there.
 
-  No offensive content. However, area labels such as "nonprofit desert", "possible funding gap" or "high need" could stigmatize communities if taken out of context, and ACS race and ethnicity indicators sit next to poverty measures. These labels describe counts and survey estimates for an area. They say nothing about the quality of any organization or the people who live there.
+Identifying Individuals
 
-* Is it possible to identify individuals, either directly or indirectly, from the dataset?
+Individuals can be identified in the raw grant data. Foundations report grants to individuals (e.g. scholarships and assistance), and the grant table can contain those people's names and cities (159,533 rows nationally are classified as individuals). Small family foundations may also file from a home address. This information is public on the 990-PF, but the team limited its exposure: grants to individuals are set aside from matching and are never listed by name in any output, all views aggregate to tracts or towns, and tracts with fewer than 500 residents are left out of rates.
 
-  Yes, in the raw grant data. Foundations report grants to individuals (e.g. scholarships and assistance), and the grant table can contain those people's names and cities (about 159,533 rows nationally are classified as individuals). Small family foundations may also file from a home address. This information is public on the 990-PF, but the team limited its exposure: grants to individuals are set aside from matching and are never listed by name in any output; all views aggregate to tracts or towns; and tracts with fewer than 500 residents are left out of rates.
+Dataset Snapshot
 
-* Dataset Snapshot
+| Dataset | File | Size | Instances | Fields |
+| --- | --- | --- | --- | --- |
+| Grant-level matching (national) | `pf_recipients_matched.parquet` | 294.6 MB | 2,224,978 grant rows (97,143 foundations) | 54 |
+| New England grant matches | `ne_grant_matches.csv` | 22.1 MB | 269,760 grant rows (grants where the foundation or the recipient is in New England; includes all 90,906 grants by MA foundations) | 11 |
+| Filer placement, one row per filing | `ne_placement_filing.csv` | 17.0 MB | 61,174 filings (EIN + tax_year + form_type), six New England states | 26 |
+| Filer placement, one row per organization | `ne_placement_org.csv` | 12.9 MB | 46,287 organizations (EIN) | 27 |
+| Recipient placement | `ne_recipient_placement.csv` | 2.2 MB | 20,363 grant recipients (EIN) registered in New England | 15 |
+| View 1 tract table | `tracts_by_type.csv` | 0.5 MB | 1,620 Massachusetts Census tracts | 41 |
+| View 1 town table | `towns_by_type.csv` | 0.2 MB | 351 Massachusetts cities and towns | 55 |
+| Reference name index | `reference_name_index.parquet` | 118.6 MB | 4,327,571 names (one row per known name per EIN) | 6 |
 
-**Grant-level matching (`pf_recipients_matched.parquet`, national)**
+| Dataset | Labeled classes | Number of labels |
+| --- | --- | --- |
+| Grant-level matching (national) | `recipient_class` (organization, individual, government, foreign, unspecified, unidentifiable); `match_method` (ein_verified, ein_name_disagrees, ein_government_likely, ein_revoked, ein_unlisted_kept, ein_self_grant, ein_corrected_name_zip, ein_corrected_name_city, ein_no_name, name_zip, name_city, gov_name_review, ambiguous, unmatched, set_aside) | 6 recipient classes; 15 match methods |
+| New England grant matches | `match_tier` (T3_VERIFIED, T3_NAME, T3_FLAGGED; fuzzy MATCHED_F1 same ZIP, MATCHED_F2 same 3-digit ZIP, MATCHED_F3 same state; AMBIGUOUS, BELOW_THRESHOLD, NO_CANDIDATE, NOT_FUZZY_GOVERNMENT, NOT_FUZZY_ELIGIBLE, GOV_NAME_REVIEW, SET_ASIDE); `is_matched`; `recipient_class`. Pass-through labels in `ne_grant_passthrough_labels.csv`: direct, daf_sponsor, community_foundation, federated_giving, public_foundation, private_foundation (plus unmatched) | 13 match tiers (3 fuzzy); 6 pass-through labels |
+| Filer placement (filing and organization) | `placement_method` (tract_direct, tract_retry, zip_fallback_cluster, zip_fallback_area, unplaced); `placement_precision` (tract, zip_approx, none) | 5 methods; 3 precision levels |
+| Recipient placement | `placement_precision` (tract, zip_approx, none); `source` (filer_placement, bmf_geocode, bmf_zip, none) | 3 precision levels; 4 sources |
+| View 1 tract and town tables | Desert group (possible nonprofit desert, possible over-concentration, high need and many nonprofits, other, low population excluded); college-area flag; low-population flag; NTEE category groups (9, plus no code). Tracts classify all nonprofits and people-serving only; towns classify every type | 5 desert groups; 9 NTEE groups |
+| Reference name index | `source`: bmf (1,975,891), pub78 (1,428,424), 990 (440,536), bmf_sort_name (401,383), 990pf (57,569), 990_dba (23,768) | 6 sources |
 
-| Size of dataset | 294.6 MB |
-| :---- | :---- |
-| Number of instances | 2,224,978 grant rows (97,143 foundations) |
-| Number of fields | 54 |
-| Labeled classes | `recipient_class` (organization, individual, government, foreign, unspecified, unidentifiable); `match_method` (ein_verified, ein_name_disagrees, ein_government_likely, ein_revoked, ein_unlisted_kept, ein_self_grant, ein_corrected_name_zip, ein_corrected_name_city, ein_no_name, name_zip, name_city, gov_name_review, ambiguous, unmatched, set_aside) |
-| Number of labels | 6 recipient classes; 15 match methods |
+## Collection Process
 
-**New England grant matches (`ne_grant_matches.csv`)**
+Collection Mechanisms and Validation
 
-| Size of dataset | 22.1 MB |
-| :---- | :---- |
-| Number of instances | 269,760 grant rows (grants where the foundation or the recipient is in New England; includes all 90,906 grants by MA foundations) |
-| Number of fields | 11 |
-| Labeled classes | `match_method`; `match_tier` (F1 same ZIP, F2 same 3-digit ZIP, F3 same state); `is_matched`; `recipient_class`. Pass-through labels in `ne_grant_passthrough_labels.csv`: direct, daf_sponsor, community_foundation, federated_giving, public_foundation, private_foundation |
-| Number of labels | 3 fuzzy tiers; 6 pass-through labels |
+- **Provided by the client:** Pharos shared CSV extracts of its Postgres tables (990, 990-EZ and 990-PF, tax years 2024–2025) through a client-owned Google Drive folder. Pharos builds these tables from the IRS's monthly e-file XML releases. Validation: we narrowed the client's data dictionary (157 tables, 3,442 columns) to the 69 columns this project needs, checked the fill rate of each column on every row (`src/02_fill_rates.py`, `src/03_full_file_checks.py`), investigated the 2,400-filing gap between the header and summary tables (`src/05_header_vs_summary_gap.py`), and confirmed open questions with the client (how `rcpnt_ein` was produced, how amended returns are handled).
+- **Taken from existing public datasets:** the IRS EO Business Master File (regional files eo1–eo4), Publication 78 and the auto-revocation list were downloaded from irs.gov, with download dates logged. Census ZCTA-to-tract relationship files, the Connecticut tract Gazetteer and TIGER/cartographic boundary files were downloaded from census.gov.
+- **API:** ACS 5-year estimates were pulled from the Census Data API (`src/04_acs_pull.py`, the ZIP-fallback/ACS step, and View 1). Validation: a test pull on Suffolk County (235 tracts, 785,121 residents) checked missing values, ranges and whether indicators moved together as expected (lower-income tracts had higher poverty, unemployment and rent burden).
+- **Census Geocoder batch service** (Benchmark `Public_AR_Current`, Vintage `ACS2024_Current`): converted filer and recipient street addresses to tracts. Validation: an automatic check found 97.8% of geocoded points fall inside their assigned tract; a hand check on a map placed 10 of 10 geocoded organizations in the exact tract; retry matches were accepted only when ZIP, state, house number, first street word and street type all agreed.
+- **Generated by the team:** EIN matches, recipient classes, placements and area labels were produced by the team's code. Validation: a spot check of 20 random rows per match method (288 rows; `ein_verified` was 20 of 20 correct), a 150-row hand check of fuzzy matches (146 correct), a held-out Schedule I test (~91% precision at the 0.85 cutoff), and reproduction checks in which each later step re-derives earlier counts (e.g. 90,906 rows, 85,010 eligible and 68,889 matched for MA foundations). The Postgres load re-checks every table (keys, allowed values, formats and ranges) and recomputes the New England match rates from the grant rows on every run; they equal the published rates in every state.
 
-**Filer placement, one row per filing (`ne_placement_filing.csv`)**
+No data was scraped, crowdsourced or purchased, and no third-party aggregators were used, at the client's request.
 
-| Size of dataset | 17.0 MB |
-| :---- | :---- |
-| Number of instances | 61,174 filings (EIN + tax_year + form_type), six New England states |
-| Number of fields | 26 |
-| Labeled classes | `placement_method` (tract_direct, tract_retry, zip_fallback_cluster, zip_fallback_area, unplaced); `placement_precision` (tract, zip_approx, none) |
-| Number of labels | 5 methods; 3 precision levels |
+Sampling Strategy
 
-**Filer placement, one row per organization (`ne_placement_org.csv`)**
+Deterministic, with no random sampling. Records were selected by tax year (2024–2025, as provided by the client) and by geography: EIN matching ran on all grants nationally; tract placement covers the six New England states (MA, CT, RI, NH, VT, ME), the regional test case the client approved; and the views cover Massachusetts. Milestone 1 used Suffolk County as a test county for the ACS pull. Random samples were drawn only for validation (the spot checks and hand checks above).
 
-| Size of dataset | 12.9 MB |
-| :---- | :---- |
-| Number of instances | 46,287 organizations (EIN) |
-| Number of fields | 27 |
-| Labeled classes | `placement_method`; `placement_precision` (same values as above) |
-| Number of labels | 5 methods; 3 precision levels |
+Timeframe
 
-**Recipient placement (`ne_recipient_placement.csv`)**
+The team collected and processed the data between September and December 2026: client extracts and the Suffolk ACS test pull in Milestone 1, Massachusetts geocoding and matching in October, and New England geocoding, matching and the views in November–December. The IRS reference files were downloaded in October 2026 (the BMF snapshot was posted 2026-10-13).
 
-| Size of dataset | 2.2 MB |
-| :---- | :---- |
-| Number of instances | 20,363 grant recipients (EIN) registered in New England |
-| Number of fields | 15 |
-| Labeled classes | `placement_precision` (tract, zip_approx, none); `source` (filer_placement, bmf_geocode, bmf_zip, none) |
-| Number of labels | 3 precision levels; 4 sources |
+The collection timeframe does not match when the underlying data was created:
 
-**View 1 tract table (`tracts_by_type.csv`)**
-
-| Size of dataset | 0.5 MB |
-| :---- | :---- |
-| Number of instances | 1,620 Massachusetts Census tracts |
-| Number of fields | 41 |
-| Labeled classes | need group (high, middle, low need: poverty quarters); desert group (possible desert, over-concentration, other, under 500 residents); college-area flag; NTEE category groups (9) |
-| Number of labels | 3 need groups; 4 desert groups; 9 NTEE groups |
-
-**View 1 town table (`towns_by_type.csv`)**
-
-| Size of dataset | 0.2 MB |
-| :---- | :---- |
-| Number of instances | 351 Massachusetts cities and towns |
-| Number of fields | 55 |
-| Labeled classes | Same as the tract table |
-| Number of labels | 3 need groups; 4 desert groups; 9 NTEE groups |
-
-**Reference name index (`reference_name_index.parquet`)**
-
-| Size of dataset | 118.6 MB |
-| :---- | :---- |
-| Number of instances | 4,327,571 names (one row per known name per EIN) |
-| Number of fields | 6 (ein, name_norm, city_norm, state, zip5, source) |
-| Labeled classes | `source`: bmf (1,975,891), pub78 (1,428,424), 990 (440,536), bmf_sort_name (401,383), 990pf (57,569), 990_dba (23,768) |
-| Number of labels | 6 sources |
-
-
-  
-*Collection Process*
-
-* What mechanisms or procedures were used to collect the data? How were these mechanisms or procedures validated?
-
-  - **Provided by the client:** Pharos shared CSV extracts of its Postgres tables (990, 990-EZ and 990-PF, tax years 2024–2025) through a client-owned Google Drive folder. Pharos builds these tables from the IRS's monthly e-file XML releases. Validation: we narrowed the client's data dictionary (157 tables, 3,442 columns) to the 69 columns this project needs, checked the fill rate of each column on every row (`src/02_fill_rates.py`, `src/03_full_file_checks.py`), investigated the 2,400-filing gap between the header and summary tables (`src/05_header_vs_summary_gap.py`), and confirmed open questions with the client (how `rcpnt_ein` was produced, how amended returns are handled).
-  - **Taken from existing public datasets:** the IRS EO Business Master File (regional files eo1–eo4), Publication 78 and the auto-revocation list were downloaded from irs.gov, with download dates logged. Census ZCTA-to-tract relationship files, the Connecticut tract Gazetteer and TIGER/cartographic boundary files were downloaded from census.gov.
-  - **API:** ACS 5-year estimates were pulled from the Census Data API (`src/04_acs_pull.py`, the ZIP-fallback/ACS step, and the View 1 notebook). Validation: a test pull on Suffolk County (235 tracts, 785,121 residents) checked missing values, ranges and whether indicators moved together as expected (lower-income tracts had higher poverty, unemployment and rent burden).
-  - **Census Geocoder batch service** (Benchmark Public_AR_Current, Vintage ACS2024_Current) converted filer and recipient street addresses to tracts. Validation: an automatic check found 97.8% of geocoded points fall inside their assigned tract; a hand check on a map placed 10 of 10 geocoded organizations in the exact tract; retry matches were accepted only when ZIP, state, house number, first street word and street type all agreed.
-  - **Generated by the team:** EIN matches, recipient classes, placements and area labels were produced by the team's code. Validation: a spot check of 20 random rows per match method (288 rows; `ein_verified` was 20 of 20 correct), a 150-row hand check of fuzzy matches (146 correct), a held-out Schedule I test (~91% precision at the 0.85 cutoff), and reproduction checks in which each later step re-derives earlier counts (e.g. 90,906 rows, 85,010 eligible and 68,889 matched for MA foundations).
-
-  No data was scraped, crowdsourced or purchased, and no third-party aggregators were used, at the client's request.
-
-* If the dataset is a sample from a larger set, what was the sampling strategy?
-
-  Deterministic, with no random sampling. Records were selected by tax year (2024–2025, as provided by the client) and by geography: EIN matching ran on all grants nationally; tract placement covers the six New England states (MA, CT, RI, NH, VT, ME), the regional test case the client approved; and the views cover Massachusetts. Milestone 1 used Suffolk County as a test county for the ACS pull. Random samples were drawn only for validation (the spot checks and hand checks above).
-
-* Over what timeframe was the data collected? Does this timeframe match the creation timeframe of the data associated with the instances?
-
-  The team collected and processed the data between September and December 2026 (client extracts and the Suffolk ACS test pull in Milestone 1, Massachusetts geocoding and matching in October, New England geocoding, matching and the views in November–December). The IRS reference files were downloaded in October 2026 (the BMF snapshot was posted 2026-10-13).
-
-  The collection timeframe does not match when the underlying data was created:
-  - The 990 filings cover tax years 2024–2025 and are filed months after a fiscal year ends, so they describe organizations' finances 1–2 years before our pull.
-  - ACS 5-year estimates (2020–2024) describe conditions averaged over a five-year period, not a single point in time.
-  - The BMF is a current snapshot (October 2026), newer than the grants. Organizations that lost exempt status after receiving a grant are missing from it, which is why the auto-revocation list was added.
-  - Tract geography is based on 2020 Census tracts. Connecticut uses the 2022 planning-region county codes that ACS adopted from 2022 onward. 
+- **990 filings** cover tax years 2024–2025 and are filed months after a fiscal year ends, so they describe organizations' finances 1–2 years before our pull.
+- **ACS 5-year estimates** (2020–2024) describe conditions averaged over a five-year period, not a single point in time.
+- **The BMF** is a current snapshot (October 2026), newer than the grants. Organizations that lost exempt status after receiving a grant are missing from it, which is why the auto-revocation list was added.
+- **Tract geography** is based on 2020 Census tracts. Connecticut uses the 2022 planning-region county codes that ACS adopted from 2022 onward.
 
 ## Preprocessing, Cleaning and Labeling
 
