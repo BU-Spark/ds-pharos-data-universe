@@ -193,7 +193,46 @@ Yes. The work had five stages. Each folder in `src/` has a README with full deta
 | College-area flag | students are 30% or more of the people in poverty | View 1 |
 | Low-population flag | under 500 residents (kept, but not classified) | Task 2, Views 1–3 | 
 
-* Were any transformations applied to the data (e.g., cleaning mismatched values, cleaning missing values, converting data types, data aggregation, dimensionality reduction, joining input sources, redaction or anonymization, etc.)? If so, please provide a description.   
+Transformations
+
+Yes. The main transformations are listed below.
+
+**1. Data types and formats**
+
+- Input files are read as text, so EINs, ZIP codes and Census GEOIDs keep their leading zeros. EINs are stored as 9-digit strings and ZIP codes as 5-digit strings; tract GEOIDs are 11-digit strings.
+- ACS values are converted to numbers. The Census API's negative placeholder codes for missing estimates (for example -666666666) are set to missing rather than treated as values.
+- Census columns in View 1 are chosen by their labels, not by typed codes, and the code stops if a label does not match, so the wrong column cannot be used by mistake.
+
+**2. Geography conversions**
+
+- Connecticut switched to 2022 planning-region county codes in ACS 2022 and later. The 2020 ZCTA-to-tract relationship file still uses the old county codes, so its Connecticut tracts were converted to the new GEOIDs with the 2024 Connecticut Gazetteer, using the 6-digit tract code (unique statewide). Water-only tracts (codes starting with 99) were dropped.
+- Geocoding used Vintage `ACS2024_Current` so that tract codes line up with the ACS 2020–2024 release.
+
+**3. Joining input sources**
+
+| Join | Key |
+| --- | --- |
+| Census geocoder results back to filer records | `record_id` (Milestone 2 Massachusetts results reused by the same `record_id`) |
+| Filer placement to ACS | 11-digit tract GEOID (`final_tract_geoid`) |
+| Grants to matched recipients | `filer_ein` + `taxyear` + `line_number` (the unique grant key) to `recipient_ein` |
+| Recipient placement to grants | `recipient_ein` |
+| Organizations to NTEE codes | EIN to the IRS BMF |
+| Organizations to towns | address point inside the town boundary; ZIP-fallback organizations to the town covering most of their ZIP area |
+| Town ACS values | county subdivision GEOID (`town_geoid`), pulled directly from the ACS rather than summed from tracts |
+
+**4. Aggregation and de-duplication**
+
+- Filings to organizations: `ne_placement_filing.csv` has one row per filing (EIN + tax year + form type; EIN + tax year alone is not unique, because 2 organizations filed both a 990 and a 990-PF in the same year). `ne_placement_org.csv` keeps one row per EIN, preferring a tract-level placement and then the latest tax year.
+- Grant recipients: one row per recipient EIN, with total grant dollars.
+- Organizations and grant dollars are counted by tract and by town, then divided by population to give nonprofits per 1,000 residents and grant dollars per resident.
+- View 2 keeps each foundation's latest tax year only, so a foundation that filed for both 2024 and 2025 is not counted twice.
+- Derived ACS measures are computed from counts: poverty rate, unemployment rate, share with a bachelor's degree or higher, share under 18, rent burden, and the poverty rate excluding college and graduate students (ACS table B14006).
+
+**5. Redaction and privacy**
+
+- Team outputs are at the organization, tract or town level. Grants to individuals are set aside during matching and are never listed by name in the unmatched-reason tables.
+- `org_tract_town.csv` (View 1) contains EINs, categories and locations but no organization names.
+
 * Was the “raw” data saved in addition to the preprocessed/cleaned/labeled data (e.g., to support unanticipated future uses)? If so, please provide a link or other access point to the “raw” data, this could be a link to a folder in your GitHub Repo, Spark\! owned Google Drive Folder for this project, or a path on the SCC, etc.  
 * Is the code that was used to preprocess/clean the data available? If so, please provide a link to it (e.g., EDA notebook/EDA script in the GitHub repository). 
 
