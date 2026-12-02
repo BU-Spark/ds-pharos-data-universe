@@ -43,7 +43,8 @@ The code follows the pipeline from raw data to the final views. Each folder has 
 * `src/combined-map/` - All three views in one interactive map (computer and phone versions)
 
 **5. Pipeline**
-* `dags/pharos_pipeline.py` and `src/pipeline/` - Airflow pipeline. A master DAG (`pharos_master`) runs five steps in order: extract, match, geocode, views and load. The load step writes to a separate Postgres schema (`pharos_ext`).
+* `dags/pharos_pipeline.py` and `src/pipeline/` - Airflow pipeline. A master DAG (`pharos_master`) runs five steps in order: extract, match, geocode, views and load. The load step checks every table and writes it to a separate Postgres schema (`irs_analysis`), and every run logs row counts and match rates. Start with `src/pipeline/README.md` (setup and handoff guide).
+* `docs/` - Data dictionary for every table (`data_dictionary.md`, `data_dictionary.csv`) and the table definitions (`schema.sql`)
 
 ## How To Use
 
