@@ -23,6 +23,8 @@
 * `src/task2-zip-fallback-acs/` - Places PO boxes and unmatched addresses by ZIP, joins ACS data, and calculates KPI 1 (nonprofits per 1,000 residents)
 * `src/pf-recipient-matching/` - Matches 990-PF grant recipients to EINs using the IRS BMF and Pub 78
 * `src/fuzzy_matching/` - Fuzzy-matches the remaining recipients and builds the final match-rate table
+* `src/pipeline/` and `dags/` - Loads every output into the `irs_analysis` Postgres schema and runs the pipeline in Airflow (master DAG + 5 step DAGs), with checks and match rates logged on every run. Start with `src/pipeline/README.md` (setup and handoff guide)
+* `docs/` - Data dictionary for every table (`data_dictionary.md`, `.csv`) and the table definitions (`schema.sql`)
 
 Each folder has its own README with more detail.
 

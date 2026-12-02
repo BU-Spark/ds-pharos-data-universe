@@ -242,8 +242,7 @@ in `schema.yml` (CT, MA, ME, NH, RI, VT) and the `NE` list in the `grants` metri
 
 ## AI use disclosure
 
-<!-- Check this against what you actually did before submitting, and fill in your email. -->
-- **Name / email:** Yanaal Niyazi, [email]
+- **Name / email:** Yanaal Niyazi, yanaal@bu.edu
 - **AI level:** AI-C
 - **Tool:** Claude
 - **What the AI did:** Claude designed the `irs_analysis` schema and wrote the loader, the checks, the
