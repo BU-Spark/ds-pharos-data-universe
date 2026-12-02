@@ -456,7 +456,14 @@ Other Possible Uses
 - **Context for the follow-on predictive project:** the tract-level community indicators, placement and grant links can serve as inputs for the planned spring project on nonprofit health, as long as results stay at the area level or are reviewed carefully (see below).
 - **Gap analysis for funders and journalists:** the area-level tables show where high need meets few nonprofits or little foundation money, as a starting point for local reporting or grantmaking.
 
-* Is there anything about the composition of the dataset or the way it was collected and preprocessed/cleaned/labeled that might impact future uses?   
+Things That Affect Future Use
+
+- **Snapshot dates:** the data reflects tax years 2024–2025, the BMF posted 2026-10-13 and ACS 2020–2024. Connecticut uses 2022 planning-region county codes, so Connecticut tracts will not join to ACS releases before 2022 without conversion.
+- **Keys and types:** read EIN, ZIP and GEOID columns as text to keep leading zeros. The grant key is filer_ein + taxyear + line_number; EIN + tax year alone is not unique. ne_placement_org.csv keeps one row per EIN (tract-level placement first, then the latest tax year).
+- **Confidence flags:** use placement_precision to separate tract-level placements from ZIP-based ones, and match_method / match_tier to drop lower-confidence EIN matches if needed (ein_revoked is the weakest; fuzzy matches are about 91% precise).
+- **Different counting bases:** rates are reported per filing, per organization, per grant row or per dollar, and these give different numbers. For example, recipient placement is 76.4% of dollars at tract level, but View 2 shows 67% because it also includes unmatched grants placed by the ZIP code on the grant. View 2 also keeps only each foundation's latest tax year.
+- **Geographic scope:** placement covers the six New England states, but the views and ACS tables cover Massachusetts only. Recipients registered outside New England (1,438 recipients, $378M) are not placed, even if their grants came from New England foundations.
+
 * Are there tasks for which the dataset should not be used? If so, please provide a description.
 
 ## Distribution
