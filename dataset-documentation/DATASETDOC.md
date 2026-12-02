@@ -136,9 +136,63 @@ The task was to make this join usable in production for Pharos, report accurate 
 * If the dataset is a sample from a larger set, what was the sampling strategy (e.g., deterministic, probabilistic with specific sampling probabilities)?  
 * Over what timeframe was the data collected? Does this timeframe match the creation timeframe of the data associated with the instances (e.g., recent crawl of old news articles)? If not, please describe the timeframe in which the data associated with the instances was created. 
 
-*Preprocessing/cleaning/labeling* 
+## Preprocessing, Cleaning and Labeling
 
-* Was any preprocessing/cleaning/labeling of the data done (e.g., discretization or bucketing, tokenization, part-of-speech tagging, SIFT feature extraction, removal of instances, processing of missing values)? If so, please provide a description. If not, you may skip the remaining questions in this section.   
+Preprocessing, Cleaning and Labeling Steps
+
+Yes. The work had five stages. Each folder in `src/` has a README with full detail.
+
+**1. Checks on the raw client extracts (Milestone 1, `src/01_inventory.py` – `src/05_header_vs_summary_gap.py`)**
+
+- Counted rows and columns in each of the 10 IRS extracts (tax years 2024–2025) and saved 5,000-row samples for exploration.
+- Measured the fill rate of every column in the working data dictionary.
+- Ran quality checks: duplicate keys, rows per tax year, PO box share, ZIP code formats, and what the recipient EIN columns actually contain.
+- Found for the client: 2,379 990-EZ filings (1,988 organizations) that are in the 990 header table but missing from the summary table. 99.8% of them have zero or blank gross receipts.
+
+**2. Nonprofit (filer) addresses to census tracts (`task1-ma-geocoding`, `task3-newengland-geocoding`)**
+
+- Extracted filer addresses from the 990/990-EZ and 990-PF headers for the six New England states: 61,174 filing records.
+- Standardized case and spacing, and flagged PO boxes with a regular expression.
+- Geocoded street addresses with the Census Batch Geocoder (Benchmark `Public_AR_Current`, Vintage `ACS2024_Current`). 92.9% of submitted addresses matched.
+- Retried failed addresses in two rounds after cleaning spelled-out numbers, unit/floor numbers and C/O lines, then adding the city. A retry match was accepted only if ZIP, state, house number, first street word and street type all agreed. 3,144 addresses were retried and 68 were accepted. Every decision is logged in `ne_retry_log.csv`.
+- Placed PO boxes and failed addresses by ZIP code:
+  - first, the tract where that ZIP's geocoded organizations cluster;
+  - if there are none, the tract with the largest land overlap with the ZIP;
+  - otherwise, the record is left unplaced.
+- Milestone 2 used the land-overlap rule only. The cluster rule was added in Milestone 4 after client feedback and placed 492 more Massachusetts organizations.
+- Result: 97.4% of filings placed, 67.4% at tract level.
+
+**3. Grant recipients to EINs (`pf-recipient-matching`, `fuzzy_matching`, `ne-matching`)**
+
+- Matching ran on all 2,224,978 990-PF grant rows nationwide, because many grants cross state lines.
+- Normalized names: removed accents, C/O and ATTN, punctuation, a leading THE and legal suffixes (INC, CORP, LLC); changed & to AND; joined the two name lines, which are often cut off at 35 characters.
+- Normalized cities (ST/MT/FT to SAINT/MOUNT/FORT) and ZIP codes (first 5 digits, with dropped leading zeros restored).
+- Cleaned reported EINs: removed hyphens, padded 8-digit values, and marked words (INDIVIDUAL, FOREIGN, GOVERNMENT) and placeholders (000000000, 123456789).
+- Checked reported EINs against the IRS Business Master File (BMF), Publication 78, the auto-revocation list and Pharos's own filers.
+- Filled missing EINs by exact name match (name + ZIP, then name + city), then by fuzzy name match using the client's tiers (same ZIP ≥ 0.85, same 3-digit ZIP ≥ 0.85, same state ≥ 0.90). Near-ties are left unmatched rather than guessed.
+- Result: 81.6% of eligible grant rows from Massachusetts foundations matched, and 80.4% for New England, against the client's ~80% benchmark.
+
+**4. Grant recipients to census tracts (`task3-recipient-geocoding`)**
+
+- Recipients that file a 990 themselves reuse the filer placement (14,483 recipients).
+- The rest were geocoded from their BMF address: 3,700 addresses, 93.8% matched. The same ZIP-code rules were used as a fallback.
+- Recipients with no registered address are left unplaced with a reason. Following client guidance, they are not placed at the foundation's address.
+
+**5. Labels added to the data**
+
+| Label | Values | Where it is made |
+| --- | --- | --- |
+| `recipient_class` | organization, individual, government, foreign, unspecified, unidentifiable | `pf-recipient-matching` |
+| `match_method`, `match_tier`, `is_matched` | how each grant's recipient EIN was found (e.g. `ein_verified`, `name_zip`, fuzzy F1–F3) | `pf-recipient-matching`, `fuzzy_matching` |
+| Pass-through label | direct, daf_sponsor, community_foundation, federated_giving, public_foundation, private_foundation | `ne-matching` |
+| Unmatched reason | plain-language reason for each unmatched grant (keyword rules, approximate) | `ne-matching` |
+| `placement_method`, `placement_precision`, `unplaced_reason` | tract_direct, tract_retry, zip_fallback_cluster, zip_fallback_area, unplaced / tract, zip_approx, none | `task3-newengland-geocoding`, `task3-recipient-geocoding` |
+| NTEE category | 9 groups by first NTEE letter, plus a People-serving preset (human services + health) | `view1-density-by-type/ntee_groups.py` |
+| Need group | high / middle / low need by poverty-rate quarter, among areas with 500+ residents | Views 1–3 |
+| Desert / over-concentration, gap score | quarter-based groups and a poverty-rank minus density-rank score | View 1 |
+| College-area flag | students are 30% or more of the people in poverty | View 1 |
+| Low-population flag | under 500 residents (kept, but not classified) | Task 2, Views 1–3 | 
+
 * Were any transformations applied to the data (e.g., cleaning mismatched values, cleaning missing values, converting data types, data aggregation, dimensionality reduction, joining input sources, redaction or anonymization, etc.)? If so, please provide a description.   
 * Was the “raw” data saved in addition to the preprocessed/cleaned/labeled data (e.g., to support unanticipated future uses)? If so, please provide a link or other access point to the “raw” data, this could be a link to a folder in your GitHub Repo, Spark\! owned Google Drive Folder for this project, or a path on the SCC, etc.  
 * Is the code that was used to preprocess/clean the data available? If so, please provide a link to it (e.g., EDA notebook/EDA script in the GitHub repository). 
