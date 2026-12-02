@@ -140,7 +140,7 @@ The task was to make this join usable in production for Pharos, report accurate 
 
 Preprocessing, Cleaning and Labeling Steps
 
-Yes. The work had five stages. Each folder in `src/` has a README with full detail.
+The work had five stages. Each folder in `src/` has a README with full detail.
 
 **1. Checks on the raw client extracts (Milestone 1, `src/01_inventory.py` – `src/05_header_vs_summary_gap.py`)**
 
@@ -195,7 +195,7 @@ Yes. The work had five stages. Each folder in `src/` has a README with full deta
 
 Transformations
 
-Yes. The main transformations are listed below.
+The main transformations are listed below.
 
 **1. Data types and formats**
 
