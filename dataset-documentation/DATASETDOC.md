@@ -245,13 +245,36 @@ The main transformations are listed below.
 
 *Distribution*
 
-* Based on discussions with the client, what access type should this dataset be given (eg., Internal (Restricted), External Open Access, Other)?
+**Based on discussions with the client, what access type should this dataset be given (e.g., Internal (Restricted), External Open Access, Other)?**
 
-*Maintenance* 
+Internal (Restricted) for the full dataset, with the aggregated outputs suitable for open access.
 
-* If others want to extend/augment/build on/contribute to the dataset, is there a mechanism for them to do so? If so, please provide a description. 
+- **Internal (Restricted):** the organization- and grant-level tables, built from IRS filing extracts that Pharos Intelligence provided, and the matching outputs, which include grant recipient names. Some 990-PF grants go to individuals, so recipient-level files can contain names of private persons. These tables are meant to load into a separate schema in Pharos's Postgres database, keyed on EIN + tax year (and tract), as agreed with the client.
+- **Open access possible:** the area-level outputs (one row per census tract or town: nonprofit counts and density by type, desert groups, grant dollars per resident, nonprofit mix). They combine public sources (IRS 990 data, IRS Business Master File, Census ACS) and contain no individual-level information. The phone version of the combined map is already public for Demo Day: https://pharos-nonprofit-map.netlify.app/
+
+We did not set a formal access level with the client, so the final decision rests with Pharos Intelligence.
+
+*Maintenance*
+
+**If others want to extend/augment/build on/contribute to the dataset, is there a mechanism for them to do so? If so, please provide a description.**
+
+Yes.
+
+- **Re-running the pipeline:** Each step (extract, clean and match, geocode, ACS join, views, load) is a Python script that takes input and output file paths as arguments, so it can run on its own or as an Airflow task in a master DAG. View 1 (`view1_density_by_type.py`), View 3 (`view3_nonprofit_mix.py`) and the combined map (`combined_map.py`) produce the same outputs as their notebooks. Settings such as the desert cut-off (quarters), the 500-resident minimum and the college-area threshold sit in a Config section at the top of each script.
+- **Keeping data current:** Re-run when the IRS data refreshes (monthly in Pharos's database) and when the Census Bureau releases new ACS 5-year estimates (yearly). Each run logs row counts and match rates.
+- **Extending the scope:** The placement file (`ne_placement_org.csv`) already covers all six New England states, so the views can extend beyond Massachusetts by changing the state settings and pulling ACS data for those states. National coverage is possible, but runs would take much longer.
+- **Contributing code:** Work goes on a branch created from `dev` in the GitHub repository (BU-Spark/ds-pharos-data-universe) and merges through a pull request. Each folder under `src/` has a README with inputs, how to run and outputs.
+- **Documentation:** New columns go in the shared data dictionary (file, column, type, description, allowed values). EIN, ZIP and GEOID columns stay as text to keep leading zeros.
+- **Updating the map:** After new outputs, rebuild the map with `combined_map.py` (add `--mobile` for the phone version) and upload the new `index.html` to the Netlify site with "Drop new files". The address and the poster's QR code stay the same.
 
 *Other*
 
-* Is there any other additional information that you would like to provide that has not already been covered in other sections?
+**Is there any other additional information that you would like to provide that has not already been covered in other sections?**
+
+- **Location is a proxy for area of impact.** Organizations and grant recipients are placed at their filing or registered address, which is often a headquarters, not where services are delivered. A low-density or low-funded area may be served by organizations based nearby. Program-level service areas would improve this (future work).
+- **Coverage gaps:** About 26% of organizations have no NTEE code, so they count in "All nonprofits" but not in any type. Small nonprofits that file only a 990-N, and most churches, do not file a 990 and are not included. About 18% of foundation grants could not be matched to a recipient EIN, mostly governments, individuals and foreign entities.
+- **ACS estimates have margins of error,** especially for small tracts. Town-level results are more stable, which is why the views show both levels.
+- **Cut-offs:** Desert groups use quarters, so areas just outside a cut-off land in "Other". The gap score layer shows those near-deserts without a cut-off. College areas (students are 30%+ of people in poverty) are flagged, not removed.
+- **Descriptive only:** The outputs describe where nonprofits and funding are relative to need. They should not be used to judge the health or performance of any single organization.
+- **Future work:** extending to all six New England states, then nationally; a master table of known recipients without an EIN (for example the City of Boston or the United Nations), suggested by the client; and program-level data to better estimate where services reach.
 
