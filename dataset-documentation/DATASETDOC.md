@@ -397,8 +397,36 @@ The main transformations are listed below.
 - Team outputs are at the organization, tract or town level. Grants to individuals are set aside during matching and are never listed by name in the unmatched-reason tables.
 - `org_tract_town.csv` (View 1) contains EINs, categories and locations but no organization names.
 
-* Was the “raw” data saved in addition to the preprocessed/cleaned/labeled data (e.g., to support unanticipated future uses)? If so, please provide a link or other access point to the “raw” data, this could be a link to a folder in your GitHub Repo, Spark\! owned Google Drive Folder for this project, or a path on the SCC, etc.  
-* Is the code that was used to preprocess/clean the data available? If so, please provide a link to it (e.g., EDA notebook/EDA script in the GitHub repository). 
+Raw Data
+
+Raw inputs are kept unchanged and separate from team outputs, and no step in the pipeline overwrites them.
+
+- IRS 990 and 990-PF extracts (tax years 2024–2025): the original client CSVs stay in the client-owned Google Drive folder shared by Curt Savoie. Access is granted by the client.
+- IRS reference files: the BMF, Publication 78 and the revocation list are public IRS downloads. The matching notebook logs their download dates in download_log.json (the BMF used here was posted 2026-10-13), and the cleaned BMF is saved as Data/outputs/pf_recipient_matching/bmf_clean.parquet. The IRS updates the BMF monthly, so downloading it again gives a newer snapshot.
+- Original grant fields: pf_recipients_matched.parquet keeps every original grant field (recipient name lines, reported EIN, address, amount) next to the cleaned versions, so each cleaned value can be traced back to what the foundation reported.
+- Census Geocoder responses: Data/outputs/ne_geocoding_result/raw/ holds the files returned by the Census Batch Geocoder (census_results/), both retry rounds with the log of every accepted or rejected retry (retry/), and the filer addresses as extracted, before cleaning (ne_addresses_raw.csv). Data/outputs/ne_recipient_placement/raw/ holds the Census results for grant recipient addresses. The Census Geocoder's address database changes over time, so these files are the only record of the results used here. They link to the placement files by record_id for filers and by EIN for recipients.
+- Census reference files: the 2020 ZCTA-to-tract relationship file and the 2024 Connecticut Gazetteer are fixed Census files, available at the links under Source Datasets.
+- ACS: values are pulled from the Census Data API when the code runs. The 2020–2024 5-year release is fixed, so a re-run returns the same values, and the values used in the views are also saved in the View 1 tables (tracts_by_type.csv, towns_by_type.csv).
+Code
+
+All code is in the src/ folder of the GitHub repository (dev branch). Each folder has a README with its inputs, method, outputs and how to run it. Data files are not stored in the repository; they are downloaded from the shared Google Drive. The Census API key is read from the CENSUS_API_KEY environment variable and is never stored in code.
+
+| Step | Code |
+| --- | --- |
+| Milestone 1 checks on the client extracts and test ACS pull | [src/](https://github.com/BU-Spark/ds-pharos-data-universe/tree/dev/src) (01_inventory.py to 05_header_vs_summary_gap.py, config.py) |
+| Massachusetts filer geocoding (Milestone 2) | [src/task1-ma-geocoding/](https://github.com/BU-Spark/ds-pharos-data-universe/tree/dev/src/task1-ma-geocoding) |
+| ZIP code fallback, ACS join and KPI 1 (Milestone 2) | [src/task2-zip-fallback-acs/](https://github.com/BU-Spark/ds-pharos-data-universe/tree/dev/src/task2-zip-fallback-acs) |
+| 990-PF grant recipient EIN matching | [src/pf-recipient-matching/](https://github.com/BU-Spark/ds-pharos-data-universe/tree/dev/src/pf-recipient-matching) |
+| Fuzzy matching and match-rate table | [src/fuzzy_matching/](https://github.com/BU-Spark/ds-pharos-data-universe/tree/dev/src/fuzzy_matching) |
+| New England matching, unmatched reasons and pass-through labels | [src/ne-matching/](https://github.com/BU-Spark/ds-pharos-data-universe/tree/dev/src/ne-matching) |
+| New England filer geocoding and ZIP code placement | [src/task3-newengland-geocoding/](https://github.com/BU-Spark/ds-pharos-data-universe/tree/dev/src/task3-newengland-geocoding) |
+| Grant recipient geocoding | [src/task3-recipient-geocoding/](https://github.com/BU-Spark/ds-pharos-data-universe/tree/dev/src/task3-recipient-geocoding) |
+| View 1: nonprofit density vs. need, by type | [src/view1-density-by-type/](https://github.com/BU-Spark/ds-pharos-data-universe/tree/dev/src/view1-density-by-type) |
+| View 2: where foundation money lands | [src/view2-where-money-lands/](https://github.com/BU-Spark/ds-pharos-data-universe/tree/dev/src/view2-where-money-lands) |
+| View 3: nonprofit mix in high- vs. low-need areas | [src/view3-nonprofit-mix/](https://github.com/BU-Spark/ds-pharos-data-universe/tree/dev/src/view3-nonprofit-mix) |
+| Combined interactive map | [src/combined-map/](https://github.com/BU-Spark/ds-pharos-data-universe/tree/dev/src/combined-map) |
+
+View 1, View 3 and the combined map also have command-line scripts that take file paths as arguments, so they can run as pipeline (Airflow) tasks.
 
 *Uses* 
 
