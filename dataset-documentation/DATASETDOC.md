@@ -430,7 +430,24 @@ View 1, View 3 and the combined map also have command-line scripts that take fil
 
 *Uses* 
 
-* What tasks has the dataset been used for so far? Please provide a description.   
+Uses So Far
+
+**1. Measuring how well external data joins to the 990 base.** The first use was to find out what match and placement rates can be achieved, and where they break down:
+- Filer placement: 97.4% of New England filings placed in a Census tract, 67.4% at tract level and the rest by ZIP code.
+- Grant recipient EINs: 81.6% of eligible grants from Massachusetts foundations and 80.4% for New England matched to an EIN, against the client's benchmark of about 80%.
+- Grant recipient placement: 76.4% of New England grant dollars placed at tract level, 22.4% by ZIP code and 1.1% unplaced.
+
+**2. KPI 1 and the Milestone 3 mockups.** Nonprofits per 1,000 residents were computed for every Massachusetts tract and used in three proposed map views (nonprofit density, density vs. poverty, and grant dollars by recipient ZIP code). The client's feedback on these mockups set the final method: quarters for the desert cut-off, poverty rate as the need measure, college areas flagged rather than removed, a breakdown by nonprofit type, and results by town as well as tract.
+
+**3. Three descriptive views of Massachusetts.**
+- View 1, nonprofit density vs. need by type: 136 tracts are possible nonprofit deserts (top quarter for poverty, bottom quarter for nonprofits per 1,000 residents), and 28 towns, mostly older industrial cities such as Lowell, Brockton, Lynn, New Bedford and Fall River.
+- View 2, where foundation money lands: 72,210 grants ($5.14B) to Massachusetts recipients, placed at the recipient's location. 15.8% of high-need tracts receive no foundation grants, compared with 6.0% of low-need tracts.
+- View 3, nonprofit mix: in high-need tracts a larger share of nonprofits are human services (26.4% vs. 17.7% in low-need tracts), but high-need tracts are less likely to have any nonprofit of most types.
+
+**4. A combined interactive map.** All three views are on one map at tract and town level. A phone version is public for Demo Day: https://pharos-nonprofit-map.netlify.app/
+
+**5. Data quality findings.** The team found 2,379 990-EZ filings that are in the header table but missing from the summary table, and found that the recipient EIN field on 990-PF grants is filled in 80.6% of rows but holds a usable 9-digit EIN in only 72.3%.
+
 * What (other) tasks could the dataset be used for?  
 * Is there anything about the composition of the dataset or the way it was collected and preprocessed/cleaned/labeled that might impact future uses?   
 * Are there tasks for which the dataset should not be used? If so, please provide a description.
