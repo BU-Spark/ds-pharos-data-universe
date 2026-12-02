@@ -311,7 +311,7 @@ The work had five stages. Each folder in `src/` has a README with full detail.
 - Counted rows and columns in each of the 10 IRS extracts (tax years 2024–2025) and saved 5,000-row samples for exploration.
 - Measured the fill rate of every column in the working data dictionary.
 - Ran quality checks: duplicate keys, rows per tax year, PO box share, ZIP code formats, and what the recipient EIN columns actually contain.
-- Found for the client: 2,379 990-EZ filings (1,988 organizations) that are in the 990 header table but missing from the summary table. 99.8% of them have zero or blank gross receipts.
+- Found: 2,379 990-EZ filings (1,988 organizations) that are in the 990 header table but missing from the summary table. 99.8% of them have zero or blank gross receipts.
 
 **2. Nonprofit (filer) addresses to census tracts (`task1-ma-geocoding`, `task3-newengland-geocoding`)**
 
@@ -323,7 +323,7 @@ The work had five stages. Each folder in `src/` has a README with full detail.
   - first, the tract where that ZIP's geocoded organizations cluster;
   - if there are none, the tract with the largest land overlap with the ZIP;
   - otherwise, the record is left unplaced.
-- Milestone 2 used the land-overlap rule only. The cluster rule was added in Milestone 4 after client feedback and placed 492 more Massachusetts organizations.
+- Milestone 2 used the land-overlap rule only. The cluster rule was added in Milestone 4 after client feedback and placed 487 more Massachusetts organizations (21,519 to 22,006).
 - Result: 97.4% of filings placed, 67.4% at tract level.
 
 **3. Grant recipients to EINs (`pf-recipient-matching`, `fuzzy_matching`, `ne-matching`)**
@@ -407,6 +407,7 @@ Raw inputs are kept unchanged and separate from team outputs, and no step in the
 - Census Geocoder responses: Data/outputs/ne_geocoding_result/raw/ holds the files returned by the Census Batch Geocoder (census_results/), both retry rounds with the log of every accepted or rejected retry (retry/), and the filer addresses as extracted, before cleaning (ne_addresses_raw.csv). Data/outputs/ne_recipient_placement/raw/ holds the Census results for grant recipient addresses. The Census Geocoder's address database changes over time, so these files are the only record of the results used here. They link to the placement files by record_id for filers and by EIN for recipients.
 - Census reference files: the 2020 ZCTA-to-tract relationship file and the 2024 Connecticut Gazetteer are fixed Census files, available at the links under Source Datasets.
 - ACS: values are pulled from the Census Data API when the code runs. The 2020–2024 5-year release is fixed, so a re-run returns the same values, and the values used in the views are also saved in the View 1 tables (tracts_by_type.csv, towns_by_type.csv).
+
 Code
 
 All code is in the src/ folder of the GitHub repository (dev branch). Each folder has a README with its inputs, method, outputs and how to run it. Data files are not stored in the repository; they are downloaded from the shared Google Drive. The Census API key is read from the CENSUS_API_KEY environment variable and is never stored in code.
@@ -428,7 +429,7 @@ All code is in the src/ folder of the GitHub repository (dev branch). Each folde
 
 View 1, View 3 and the combined map also have command-line scripts that take file paths as arguments, so they can run as pipeline (Airflow) tasks.
 
-*Uses* 
+## Uses
 
 Uses So Far
 
@@ -437,10 +438,10 @@ Uses So Far
 - Grant recipient EINs: 81.6% of eligible grants from Massachusetts foundations and 80.4% for New England matched to an EIN, against the client's benchmark of about 80%.
 - Grant recipient placement: 76.4% of New England grant dollars placed at tract level, 22.4% by ZIP code and 1.1% unplaced.
 
-**2. KPI 1 and the Milestone 3 mockups.** Nonprofits per 1,000 residents were computed for every Massachusetts tract and used in three proposed map views (nonprofit density, density vs. poverty, and grant dollars by recipient ZIP code). The client's feedback on these mockups set the final method: quarters for the desert cut-off, poverty rate as the need measure, college areas flagged rather than removed, a breakdown by nonprofit type, and results by town as well as tract.
+**2. KPI 1 and the Milestone 3 mockups.** Nonprofits per 1,000 residents (KPI 1) were computed for every Massachusetts tract. In Milestone 3, three map views were proposed to the client: nonprofit density, density vs. poverty, and grant dollars by recipient ZIP code. The client's feedback on these mockups set the final method: quarters for the desert cut-off, poverty rate as the need measure, college areas flagged rather than removed, a breakdown by nonprofit type, and results by town as well as tract.
 
 **3. Three descriptive views of Massachusetts.**
-- View 1, nonprofit density vs. need by type: 136 tracts are possible nonprofit deserts (top quarter for poverty, bottom quarter for nonprofits per 1,000 residents), and 28 towns, mostly older industrial cities such as Lowell, Brockton, Lynn, New Bedford and Fall River.
+- View 1, nonprofit density vs. need by type: for all nonprofits, 136 tracts are possible nonprofit deserts (top quarter for poverty, bottom quarter for nonprofits per 1,000 residents), and 28 towns, mostly older industrial cities such as Lowell, Brockton, Lynn, New Bedford and Fall River.
 - View 2, where foundation money lands: 72,210 grants ($5.14B) to Massachusetts recipients, placed at the recipient's location. 15.8% of high-need tracts receive no foundation grants, compared with 6.0% of low-need tracts.
 - View 3, nonprofit mix: in high-need tracts a larger share of nonprofits are human services (26.4% vs. 17.7% in low-need tracts), but high-need tracts are less likely to have any nonprofit of most types.
 

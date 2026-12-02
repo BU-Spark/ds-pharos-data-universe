@@ -27,7 +27,7 @@ Every row keeps `placement_method` and `placement_precision` (`tract` / `zip_app
 - 46,287 organizations (one row per EIN), 97.5% placed.
 - Street addresses match equally well in every state. Lower tract-level coverage in VT and ME comes from PO boxes (about half their filings).
 - Retrying 3,144 failed addresses added only 68. Most failures are addresses missing from the Census database, not formatting problems.
-- The cluster rule placed 492 more MA organizations than the Milestone 2 area rule (MA placement 96.2% → 98.4%), mostly PO-box-only ZIPs with no Census ZCTA.
+- The cluster rule placed 487 more MA organizations than the Milestone 2 area rule (21,519 → 22,006 placed; 98.4% of MA organizations), mostly PO-box-only ZIPs with no Census ZCTA.
 
 ## Inputs (put in `data/raw/`, from the team Drive or census.gov)
 - `irs990_f9_p00_t00_header_2024_2025.csv`, `irs990pf_pf_p00_t00_header_2024_2025.csv` (client extracts)
