@@ -23,7 +23,9 @@ pharos_master
 ## 1. Setup (Pharos, existing Airflow)
 
 **1. Get the code and data.** Clone the repository. The data files are not in git (they're in
-`.gitignore`); unzip the handoff data package into the repo root so the files land in `data/outputs/`
+`.gitignore`). Download the handoff data package,
+[`pharos_handoff_data.zip`](https://drive.google.com/file/d/1fU0IGsxb_kVeCxYJ79YoOxBuOJqdkwPP/view?usp=drive_link) (14 MB), put it in the repo root and run
+`unzip pharos_handoff_data.zip`, so the files land in `data/outputs/`
 (see [Data files](#4-data-files) for the full list).
 
 **2. Install the pipeline's packages into the Python environment Airflow runs tasks with:**
@@ -136,7 +138,7 @@ All paths are relative to the repo root. `data/` is not in git.
 | `data/outputs/ne_matching/` | `ne_grant_matches.csv`, `ne_grant_passthrough_labels.csv`, `ne_match_rates_by_filer_state.csv`, `ne_match_rates_by_recipient_state.csv`, `ne_unmatched_breakdown.csv` | `src/ne-matching` |
 | `data/outputs/ntee_categories/` | `ne_org_ntee_categories.csv`, `ntee_category_map.csv` | NTEE grouping from the IRS Business Master File (View 1 workstream) |
 | `data/outputs/view1_density_by_type/` | `tracts_by_type.csv`, `towns_by_type.csv`, `org_tract_town.csv`, `desert_summary_*.csv`, `filter_definitions.csv` | `src/view1-density-by-type` |
-| `data/outputs/view1_inputs/` | `ma_tract_kpi1.csv`, `ma_bmf_ntee.csv` (only to rerun View 1) | `src/task2-zip-fallback-acs`, PF recipient matching |
+| `data/outputs/view1_inputs/` | `ma_tract_kpi1.csv`, `ma_bmf_ntee.csv` (only for the `rerun_view1` option; **not in the handoff package**. The default run still loads the View 1 tables from the package) | `src/task2-zip-fallback-acs`, PF recipient matching |
 | `data/outputs/view2_where_money_lands/` | `view2_tracts.csv`, `view2_towns.csv` | `src/view2-where-money-lands` |
 | `data/outputs/view3_nonprofit_mix/` | `view3_tracts.csv`, `view3_towns.csv`, `view3_*_summary_*.csv` (rewritten by every run) | `src/view3-nonprofit-mix` |
 
