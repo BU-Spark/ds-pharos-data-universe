@@ -248,3 +248,6 @@ buckets, together under 0.5% of rows. Each one below ends with what Task 4 shoul
 | `task3_pf_recipient_matching.ipynb` | Matching pipeline |
 | `task3_explore_outputs.ipynb` | Loads the output parquet files for browsing |
 | `results/match_rates.csv`, `results/match_benchmarks.csv`, `results/recipient_classes.csv` | Summary tables from the latest run |
+
+## AI Usage
+- AI-C: Used Claude to help plan the matching approach, and to write and debug the Colab notebook (name and EIN cleaning, checks against the IRS BMF, Publication 78 and revocation list, and exact name matching) and this README. I ran the notebook on the real data, reviewed the spot-check samples for each match method, and checked the match rates against the client's ~80% benchmark.
