@@ -167,3 +167,6 @@ Boston, Springfield and Worcester are not deserts at the town level, because non
 - Small towns and tracts can show zero organizations of a type even when they are served from nearby.
 - ACS estimates have margins of error, especially for small areas.
 - The tract map file is large (about 14 MB), because each layer stores its own copy of the boundaries. The combined interactive map will store boundaries once.
+
+### AI Usage
+- AI-C: Used Claude to help design the method (the NTEE type filter, town rollups, college-area flag and gap score), and to write and debug the notebook and the command-line script, the data dictionary and this README. I ran the notebook in Colab on the real data, checked the results against earlier runs (for example, before and after switching to the New England placement file), and made the method decisions with the client and the team.
