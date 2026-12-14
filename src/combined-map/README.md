@@ -4,7 +4,7 @@ One HTML page that puts the three descriptive views on one map of Massachusetts,
 
 | File | What it is |
 |---|---|
-| `combined_map.py` | Builds `combined_map.html` from the view tables. Takes file paths as arguments, so it can run as a pipeline step. |
+| `combined_map.py` | Builds `combined_map.html` from the view tables. Takes file paths as arguments, so it can run as a pipeline step. With `--mobile`, builds the phone version (`combined_map_mobile.html`). |
 
 ## What the map shows
 
@@ -61,10 +61,23 @@ python combined_map.py \
 | `--geo-cache` | Folder for downloaded Census boundary files (default `geo_cache`) |
 | `--geojson-dir` | Folder with `tracts.geojson` and `towns.geojson` (each feature has a `geoid` property), to skip the download |
 | `--simplify` | Boundary simplification in degrees (default 0.0005, about 50 m) |
+| `--mobile` | Phone layout (see below). Use a different `--out`, e.g. `combined_map_mobile.html` |
 
 Boundaries come from the Census Bureau's 2024 cartographic boundary files (tracts and county subdivisions), downloaded on the first run and cached. Packages: pandas, numpy, requests, geopandas. In Colab, upload the script and the tables, then run the command above with `!python`.
 
 When a view's tables are updated (for example, View 2 after recipient geocoding), re-run the script with the new files. Nothing else changes.
+
+### Phone version (for the Demo Day QR code)
+
+`--mobile` builds the same map, with the same data, layers and colors, laid out for a phone:
+- A top bar shows what is on the map (level, view, layer). The **Layers** button opens the menu as a bottom sheet.
+- Tap an area to see its details in a card (phones have no hover). Tap × to close it.
+- The legend is a small tab in the bottom corner. Tap it to open.
+- The map opens fitted to Massachusetts.
+
+The computer version is unchanged. To share a page by QR code, it has to be hosted at a public web address; viewers do not need an account.
+
+**Live phone version (Demo Day QR code):** https://pharos-nonprofit-map.netlify.app/ — hosted on Netlify as a single `index.html` (a copy of `combined_map_mobile.html`). To update it after the data changes, rebuild with `--mobile` and use "Drop new files" on the Netlify site. Keep the site name and keep it public, or the QR code on the poster stops working.
 
 ## Design notes
 
@@ -76,3 +89,6 @@ When a view's tables are updated (for example, View 2 after recipient geocoding)
 
 - The map is built from CSV tables. The Postgres version of the tables can feed the same script once they are exported.
 - Same limitations as each view: recipient location as a proxy for where money is used, NTEE codes missing for about 26% of organizations, and quarter cut-offs that put areas near a cut-off on either side (the gap score shows those).
+
+### AI Usage
+- AI-C: Used Claude to help design the map layout and color rule, and to write and test `combined_map.py`, including the phone layout (`--mobile`), and to draft this README. I checked the map against the View 1–3 tables, chose the layers with the View 2 and View 3 owners (Menahil Bakhat and Yunho Choi), published the phone version on Netlify, and checked the QR code on a phone.

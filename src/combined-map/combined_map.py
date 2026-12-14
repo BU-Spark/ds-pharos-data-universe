@@ -19,6 +19,9 @@ Usage:
         --view3-tracts view3_tracts.csv --view3-towns view3_towns.csv \\
         --out combined_map.html
 
+Add --mobile (and a different --out, e.g. combined_map_mobile.html) for the phone layout: same data and layers,
+with the menu in a bottom sheet, tap-for-details instead of hover, and a collapsible legend.
+
 Boundaries are downloaded from the Census Bureau (cartographic boundary files) and cached in --geo-cache.
 To skip the download, pass --geojson-dir with tracts.geojson and towns.geojson (each feature needs a "geoid"
 property). Python packages: pandas, numpy, requests, geopandas (geopandas and requests only for the download).
@@ -93,6 +96,8 @@ def parse_args():
     p.add_argument("--geo-cache", default="geo_cache", help="folder for downloaded Census boundary files")
     p.add_argument("--geojson-dir", help="folder with tracts.geojson and towns.geojson (skips the download)")
     p.add_argument("--simplify", type=float, default=0.0005, help="simplification in degrees (0.0005 is about 50 m)")
+    p.add_argument("--mobile", action="store_true",
+                   help="phone layout: layer menu in a bottom sheet, tap an area for details, collapsible legend")
     return p.parse_args()
 
 
@@ -581,11 +586,220 @@ render();
 """
 
 
+PAGE_MOBILE = """<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<title>Nonprofits, need and foundation money in Massachusetts</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<style>
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body { font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; color: #222; }
+  #map { position: absolute; inset: 0; }
+  .card { position: absolute; z-index: 1000; background: rgba(255,255,255,0.97); box-shadow: 0 1px 6px rgba(0,0,0,0.25); }
+  #topbar { top: 0; left: 0; right: 0; padding: 8px 10px calc(8px) 12px; display: flex; align-items: center; gap: 8px;
+            padding-top: calc(8px + env(safe-area-inset-top)); }
+  #topbar .t { flex: 1; min-width: 0; }
+  #topbar .t b { display: block; font-size: 14px; }
+  #topbar .t span { display: block; font-size: 12px; color: #555; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  button { font: inherit; border: 0; border-radius: 18px; padding: 7px 14px; background: #2F6690; color: #fff; font-weight: 600; }
+  button.ghost { background: #eef2f6; color: #222; }
+  #sheet { left: 0; right: 0; bottom: 0; max-height: 75vh; overflow-y: auto; border-radius: 14px 14px 0 0;
+           padding: 12px 14px calc(14px + env(safe-area-inset-bottom)); transform: translateY(105%); transition: transform .2s; }
+  #sheet.open { transform: translateY(0); }
+  #sheet label.row { display: block; margin: 10px 0 4px; font-weight: 600; font-size: 13px; }
+  #sheet select { width: 100%; padding: 8px; font-size: 15px; border-radius: 8px; border: 1px solid #bbb; background: #fff; }
+  .seg { display: flex; gap: 6px; }
+  .seg button { flex: 1; background: #eef2f6; color: #222; }
+  .seg button.on { background: #2F6690; color: #fff; }
+  .chk { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+  .chk input { width: 18px; height: 18px; }
+  .note { color: #555; font-size: 12px; margin-top: 10px; }
+  .sheethead { display: flex; justify-content: space-between; align-items: center; }
+  .sheethead b { font-size: 15px; }
+  #legend { left: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); max-width: 62vw; border-radius: 10px; padding: 7px 10px; }
+  #legend .head { font-weight: 600; font-size: 12px; }
+  #legend .body { display: none; margin-top: 6px; max-height: 40vh; overflow-y: auto; }
+  #legend.open .body { display: block; }
+  .item { display: flex; align-items: flex-start; margin: 3px 0; font-size: 12px; }
+  .sw { flex: 0 0 13px; height: 13px; margin: 2px 6px 0 0; border: 1px solid #999; }
+  .item small { display: block; color: #666; }
+  #info { left: 8px; right: 8px; bottom: calc(8px + env(safe-area-inset-bottom)); border-radius: 12px; padding: 10px 12px; display: none; }
+  #info.show { display: block; }
+  #info .x { position: absolute; top: 6px; right: 6px; padding: 4px 10px; }
+  .tip b { display: block; margin: 0 40px 4px 0; }
+  .tip table { width: 100%; font-size: 13px; }
+  .tip td { padding: 1px 6px 1px 0; vertical-align: top; }
+  .tip td.v { font-weight: 600; text-align: right; }
+  .tip .noteline { color: #8a5a00; padding-top: 3px; font-size: 12px; }
+  .leaflet-control-attribution { font-size: 9px; }
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="topbar" class="card">
+  <div class="t"><b>Nonprofits &amp; need in Massachusetts</b><span id="subtitle"></span></div>
+  <button id="openSheet">Layers</button>
+</div>
+<div id="legend" class="card"><div class="head" id="legendHead">Legend &#9656;</div><div class="body" id="legendBody"></div></div>
+<div id="info" class="card"><button class="ghost x" id="closeInfo">&times;</button><div id="infoBody"></div></div>
+<div id="sheet" class="card"></div>
+<script>
+const CFG = __CFG__;
+const MA_BOUNDS = [[41.23, -73.51], [42.89, -69.93]];
+
+const map = L.map("map", {preferCanvas: true, zoomControl: false, zoomSnap: 0.25, attributionControl: true});
+map.fitBounds(MA_BOUNDS, {padding: [10, 10]});
+L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}",
+  {attribution: "Tiles &copy; Esri | IRS 990, ACS 2020-2024, BU Spark DS539", maxZoom: 16}).addTo(map);
+
+const state = {level: "town", view: "v1", keys: {}, college: true};
+let current = null, selected = null;
+
+function fmt(v, kind) {
+  if (v === null || v === undefined || v === "" || (typeof v === "number" && isNaN(v))) return kind === "note" ? "" : "&ndash;";
+  switch (kind) {
+    case "int": return Math.round(v).toLocaleString();
+    case "num0": return Math.round(v).toString();
+    case "num2": return v.toFixed(2);
+    case "pct": return v.toFixed(1) + "%";
+    case "money": return "$" + Math.round(v).toLocaleString();
+    case "money2": return "$" + v.toLocaleString(undefined, {minimumFractionDigits: 2, maximumFractionDigits: 2});
+    case "bool": return v ? "Yes" : "No";
+    default: return String(v);
+  }
+}
+
+function tipHtml(level, i) {
+  const L_ = CFG.levels[level];
+  let rows = "", note = "";
+  for (const [label, col, kind] of current.tip) {
+    const v = L_.cols[col] ? L_.cols[col][i] : null;
+    if (kind === "note") { if (v) note = `<div class="noteline">${v}</div>`; continue; }
+    rows += `<tr><td>${label}</td><td class="v">${fmt(v, kind)}</td></tr>`;
+  }
+  return `<div class="tip"><b>${L_.names[i]}</b><table>${rows}</table>${note}</div>`;
+}
+
+const baseWeight = level => (level === "tract" ? 0.3 : 0.6);
+const geoLayers = {}, collegeLayers = {};
+for (const level of Object.keys(CFG.levels)) {
+  const lv = CFG.levels[level];
+  geoLayers[level] = L.geoJSON(lv.geo, {
+    style: () => ({weight: baseWeight(level), color: "#ffffff", fillOpacity: 0.8}),
+    onEachFeature: (f, layer) => layer.on("click", () => select(level, f.properties.i, layer))
+  });
+  const set = new Set(lv.college);
+  collegeLayers[level] = L.geoJSON({type: "FeatureCollection", features: lv.geo.features.filter(f => set.has(f.properties.i))},
+    {style: {color: "#111", weight: 1.4, fill: false}, interactive: false});
+}
+
+function select(level, i, layer) {
+  if (selected) selected.layer.setStyle({weight: baseWeight(selected.level), color: "#ffffff"});
+  selected = {level, i, layer};
+  layer.setStyle({weight: 2.5, color: "#222"});
+  document.getElementById("infoBody").innerHTML = tipHtml(level, i);
+  document.getElementById("info").classList.add("show");
+  document.getElementById("legend").style.display = "none";
+}
+
+function closeInfo() {
+  if (selected) selected.layer.setStyle({weight: baseWeight(selected.level), color: "#ffffff"});
+  selected = null;
+  document.getElementById("info").classList.remove("show");
+  document.getElementById("legend").style.display = "";
+}
+document.getElementById("closeInfo").onclick = closeInfo;
+
+function layersFor(level, view) { return CFG.layers.filter(l => l.level === level && l.view === view); }
+
+function pickLayer() {
+  const view = CFG.views.find(v => v.id === state.view);
+  let pool = layersFor(state.level, state.view);
+  for (const [key] of view.controls) {
+    const opts = [...new Set(pool.map(l => l.keys[key]))];
+    if (!opts.includes(state.keys[key])) state.keys[key] = opts[0];
+    pool = pool.filter(l => l.keys[key] === state.keys[key]);
+  }
+  return pool[0];
+}
+
+function render() {
+  current = pickLayer();
+  closeInfo();
+  for (const level of Object.keys(geoLayers)) {
+    if (level === state.level) {
+      geoLayers[level].addTo(map);
+      geoLayers[level].setStyle(f => ({fillColor: current.palette[current.cls[f.properties.i]]}));
+      if (state.college) collegeLayers[level].addTo(map); else map.removeLayer(collegeLayers[level]);
+    } else {
+      map.removeLayer(geoLayers[level]);
+      map.removeLayer(collegeLayers[level]);
+    }
+  }
+  const view = CFG.views.find(v => v.id === state.view);
+  const parts = [CFG.levels[state.level].label, view.label.replace(/^\\d\\.\\s*/, "")]
+    .concat(view.controls.map(([k]) => state.keys[k]).filter(v => v && v !== "All types"));
+  document.getElementById("subtitle").textContent = parts.join(" \\u00b7 ");
+  drawSheet();
+  drawLegend();
+}
+
+function drawSheet() {
+  const view = CFG.views.find(v => v.id === state.view);
+  let html = `<div class="sheethead"><b>Map layers</b><button id="closeSheet">Done</button></div>`;
+  html += `<label class="row">Level</label><div class="seg">` + Object.keys(CFG.levels).map(k =>
+    `<button data-level="${k}" class="${k === state.level ? "on" : ""}">${CFG.levels[k].label}</button>`).join("") + `</div>`;
+  html += `<label class="row" for="view">View</label><select id="view">` + CFG.views.map(v =>
+    `<option value="${v.id}" ${v.id === state.view ? "selected" : ""} ${v.disabled ? "disabled" : ""}>${v.label}</option>`).join("") + `</select>`;
+  let pool = layersFor(state.level, state.view);
+  for (const [key, label] of view.controls) {
+    const opts = [...new Set(pool.map(l => l.keys[key]))];
+    if (opts.length === 1 && opts[0] === "All types") { pool = pool.filter(l => l.keys[key] === state.keys[key]); continue; }
+    html += `<label class="row" for="k_${key}">${label}</label><select id="k_${key}" data-key="${key}">` +
+      opts.map(o => `<option ${o === state.keys[key] ? "selected" : ""}>${o}</option>`).join("") + `</select>`;
+    pool = pool.filter(l => l.keys[key] === state.keys[key]);
+  }
+  html += `<label class="chk"><input type="checkbox" id="college" ${state.college ? "checked" : ""}> Outline college areas</label>`;
+  if (view.note) html += `<div class="note">${view.note}</div>`;
+  html += `<div class="note">Tap an area on the map for details. A larger version of this map works best on a computer.</div>`;
+  const sheet = document.getElementById("sheet");
+  sheet.innerHTML = html;
+  sheet.querySelector("#closeSheet").onclick = () => sheet.classList.remove("open");
+  sheet.querySelectorAll("button[data-level]").forEach(el => el.onclick = () => { state.level = el.dataset.level; render(); });
+  sheet.querySelector("#view").onchange = e => { state.view = e.target.value; render(); };
+  sheet.querySelectorAll("select[data-key]").forEach(el => el.onchange = e => { state.keys[e.target.dataset.key] = e.target.value; render(); });
+  sheet.querySelector("#college").onchange = e => { state.college = e.target.checked; render(); };
+}
+document.getElementById("openSheet").onclick = () => document.getElementById("sheet").classList.add("open");
+
+function drawLegend() {
+  const lg = current.legend;
+  let html = "";
+  for (const [color, label, desc] of lg.items)
+    html += `<div class="item"><span class="sw" style="background:${color}"></span><span>${label}${desc ? `<small>${desc}</small>` : ""}</span></div>`;
+  if (state.college) html += `<div class="item"><span class="sw" style="background:#fff;border:2px solid #111"></span><span>College area</span></div>`;
+  if (lg.note) html += `<div class="note">${lg.note}</div>`;
+  document.getElementById("legendBody").innerHTML = html;
+  const open = document.getElementById("legend").classList.contains("open");
+  document.getElementById("legendHead").innerHTML = (open ? "Legend &#9662; " : "Legend &#9656; ") + lg.title;
+}
+document.getElementById("legendHead").onclick = () => { document.getElementById("legend").classList.toggle("open"); drawLegend(); };
+
+render();
+</script>
+</body>
+</html>
+"""
+
+
 def main():
     args = parse_args()
     cfg = build(args)
     data = json.dumps(cfg, separators=(",", ":"), allow_nan=False).replace("</", "<\\/")
-    Path(args.out).write_text(PAGE.replace("__CFG__", data), encoding="utf-8")
+    Path(args.out).write_text((PAGE_MOBILE if args.mobile else PAGE).replace("__CFG__", data), encoding="utf-8")
     print(f"Saved {args.out} ({Path(args.out).stat().st_size / 1e6:.1f} MB, {len(cfg['layers'])} layers)")
 
 
