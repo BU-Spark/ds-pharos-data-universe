@@ -368,8 +368,11 @@ All code is in the src/ folder of the GitHub repository (dev branch). Each folde
 | View 2: where foundation money lands | [src/view2-where-money-lands/](https://github.com/BU-Spark/ds-pharos-data-universe/tree/dev/src/view2-where-money-lands) |
 | View 3: nonprofit mix in high- vs. low-need areas | [src/view3-nonprofit-mix/](https://github.com/BU-Spark/ds-pharos-data-universe/tree/dev/src/view3-nonprofit-mix) |
 | Combined interactive map | [src/combined-map/](https://github.com/BU-Spark/ds-pharos-data-universe/tree/dev/src/combined-map) |
+| Airflow pipeline: master DAG `pharos_master` and five step DAGs (extract, match, geocode, views, load) | [dags/pharos_pipeline.py](https://github.com/BU-Spark/ds-pharos-data-universe/blob/dev/dags/pharos_pipeline.py) |
+| Pipeline step code: loader, checks and run log, plus the setup and handoff guide | [src/pipeline/](https://github.com/BU-Spark/ds-pharos-data-universe/tree/dev/src/pipeline) (README.md) |
+| Postgres schema `irs_analysis`: table definitions and data dictionary | [src/pipeline/schema.yml](https://github.com/BU-Spark/ds-pharos-data-universe/blob/dev/src/pipeline/schema.yml), [docs/](https://github.com/BU-Spark/ds-pharos-data-universe/tree/dev/docs) (schema.sql, data_dictionary.md, data_dictionary.csv) |
 
-View 1, View 3 and the combined map also have command-line scripts that take file paths as arguments, so they can run as pipeline (Airflow) tasks.
+The whole pipeline runs from the Airflow DAG above; install its packages with `pip install -r requirements-pipeline.txt`. View 1, View 3 and the combined map also have command-line scripts that take file paths as arguments, so each can run on its own.
 
 ## Uses
 
