@@ -60,31 +60,30 @@ Census cartographic boundary and TIGER/Line shapefiles for tracts, county subdiv
 
 Datasets Created by the Team
 
-All team-created datasets are stored in the Spark! Google Drive under Data/outputs/.
+All team-created datasets are stored on the Spark! Google Drive. The final outputs are packaged in Data/pharos_handoff_data.zip, which unzips to the data/outputs/ layout the code in this repository expects:
 
-ne_geocoding/ contains New England 990 and 990-PF filer addresses geocoded to tracts, with ZIP fallback placement (ne_placement_org.csv, ne_placement_filing.csv).
+- ne_geocoding/placement/ contains New England 990 and 990-PF filers placed in census tracts, one row per filing and one per organization (ne_placement_filing.csv, ne_placement_org.csv).
+- ne_matching/ contains New England grant matches, match rates by filer and recipient state, reasons grants went unmatched, and donor-advised fund and regranter labels.
+- ne_recipient_placement/ contains grant recipients placed in census tracts (ne_recipient_placement.csv).
+- ntee_categories/ contains the NTEE category for each New England organization and the category map.
+- view1_density_by_type/, view2_where_money_lands/ and view3_nonprofit_mix/ contain the tract- and town-level tables behind the three views.
+- combined_map/ contains the interactive map (combined_map.html).
+- dictionary_rows/ contains data dictionary rows for team-created columns.
 
-acs_kpi1/ contains the Massachusetts tract table with ACS indicators and KPI 1, nonprofits per 1,000 residents (ma_tract_kpi1.csv).
+Additional files are kept in Data/outputs/ on the Drive:
 
-pf_recipient_matching/ contains the cleaned IRS reference files and every 990-PF grant with its EIN match result and method (pf_recipients_matched.parquet, bmf_clean.parquet, reference_name_index.parquet).
-
-fuzzy_matching/ contains fuzzy name matches for grants left unmatched by exact matching, and the match rate tables.
-
-ne_matching/ contains New England grant matches, match rates by filer and recipient state, reasons grants went unmatched, and donor-advised fund and regranter labels.
-
-ne_recipient_placement/ contains grant recipients placed in Census geography.
-
-view1_density_by_type/, view2_where_money_lands/, view3_nonprofit_mix/ and combined_map/ contain the tract- and town-level tables and maps behind the three enrichment views.
-
-milestone2_ma/ contains the earlier Massachusetts-only geocoding and the Milestone 1 data quality checks, kept for reference.
+- ne_geocoding_result/raw/ and ne_recipient_placement/raw/ contain the raw Census Geocoder results and retry logs.
+- pf_recipient_matching/ contains the cleaned IRS Business Master File (bmf_clean.parquet).
+- ma_geocoding_result/ contains the earlier Massachusetts-only geocoding (Milestone 2), kept for reference.
+- missing_summary_filings.xlsx is the Milestone 1 data quality check of the 990 header and summary tables.
 
 Data Dictionaries
 
 The Pharos client data dictionary (pharos - data_dictionary.csv) covers all 990 and 990-PF tables and fields. It was provided by the client and is stored in the client-owned Drive folder with the extracts.
 
-The team working data dictionary (DS539 pharos_working_data_dictionary.xlsx) covers the tables and fields used in this project. It is stored in Data/raw/reference/.
+The team working data dictionary (DS539 pharos_working_data_dictionary.xlsx) covers the tables and fields used in this project. It is stored in Data/reference/.
 
-Columns created by the team are documented with type, description and allowed values in ne_matching_new_columns.csv and ne_passthrough_new_columns.csv (Data/outputs/ne_matching/) and view2_new_columns.csv (Data/outputs/view2_where_money_lands/). Column descriptions for each pipeline step are also included in the README in each src/ folder of the GitHub repository.
+Columns created by the team are documented with type, description and allowed values in two places. The Postgres data dictionary (docs/data_dictionary.md and docs/data_dictionary.csv, generated from src/pipeline/schema.yml) covers every column loaded into the irs_analysis schema. Each step also has its own file: ne_matching_new_columns.csv and ne_passthrough_new_columns.csv (ne_matching/), view2_new_columns.csv (view2_where_money_lands/), view1_new_columns.csv (dictionary_rows/), and ne_geocoding_new_columns.csv, ne_recipient_placement_new_columns.csv and view3_new_columns.csv (in the matching Data/outputs/ folders on the Drive). Column descriptions for each step are also in the README in each src/ folder.
 
 ACS variables are defined in the Census variable list: https://api.census.gov/data/2024/acs/acs5/variables.html.
 
